@@ -51,6 +51,23 @@ def denemeler(say, kind):
     if PLAN == "3" and tasiyici.uygun_mu(say):        # taşıyıcı cümle: örnekler ve hile sırayla
         var = hileli(say) != say
         return [(s, 2 if n % 2 == 0 else 1, var and n % 4 in (0, 3), 1.0) for n, s in enumerate(TOHUMLAR)]
+    if PLAN == "4":                                   # peltek harfler (ث ذ ظ): bol deneme, iki örnek ses, yavaş tempo
+        var = hileli(say) != say
+        t = TOHUMLAR if kind != "cumle" else TOHUMLAR[:10]
+        out = []
+        for n, s in enumerate(t):
+            if "ج" in say:
+                ref, hile = (1 if n % 3 == 2 else 2), var and n % 2 == 0
+            elif "ث" in say:
+                ref, hile = (1 if n % 3 != 2 else 2), False   # ilk örnekte θ var (الثِّمَارُ)
+            else:
+                ref, hile = (2 if n % 3 != 2 else 1), False   # ikinci örnekte ð var (جَاذِبًا)
+            if kind == "cumle":
+                tempo = 1.0 if n % 2 == 0 else 0.9
+            else:
+                tempo = (0.85, 1.0, 0.75)[n % 3]             # yavaş okuyuşta peltek ses uzar, daha net duyulur
+            out.append((s, ref, hile, tempo))
+        return out
     if PLAN != "2":
         cift = any(h in say for h in "جذ")
         t = TOHUMLAR if kind != "cumle" else TOHUMLAR[:4]
@@ -164,7 +181,8 @@ def main():
                 yaz(wav, sr, os.path.join(args.cikti, k + ".ogg"), tmp)
                 index[k] = {"t": text, "v": say, "k": kind, "ok": bool(ok), "s": p, "n": n_try, "h": d["h2"],
                             "f": d["f"], "u": d["u"], "c": d["c"], "hi": d["hi"], "ae": d.get("ae", 0), "fs": d["fs"],
-                            "es": d["es"], "ref": d.get("ref"), "hile": d.get("hile", 0), "tempo": d.get("tempo")}
+                            "es": d["es"], "ref": d.get("ref"), "hile": d.get("hile", 0), "tempo": d.get("tempo"),
+                            "pe": d.get("pe", 0), "net": d.get("net", 1.0)}
         except Exception:
             import traceback
             traceback.print_exc()

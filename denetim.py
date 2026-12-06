@@ -65,13 +65,30 @@ def harf_ihlali(hedef, ph):
     n = 0
     if "ج" in hedef and not p & {"dʒ", "d͡ʒ", "ɟ"} and p & {"ʒ", "z", "g", "ɡ", "j"}:
         n += 1
-    if "ث" in hedef and "θ" not in p and p & {"s", "t", "f"}:
-        n += 1
-    if "ذ" in hedef and "ð" not in p and p & {"z", "d", "v"}:
-        n += 1
     if "ض" in hedef and "ð" in p and "ذ" not in hedef and "ظ" not in hedef and "d" not in p:
         n += 1
     return n
+
+
+PELTEK_ESIK = 0.5          # fonem kulağının θ / ð için en az bu kadar emin olması gerekir
+
+
+def peltek(hedef, tepe, duyulan=None):
+    """Peltek harfler (ث → θ, ذ ظ → ð): hedefte kaç tane varsa o kadar NET duyulmalı.
+    (eksik sayısı, netlik 0..1). duyulan verilirse (kısa seslerde) harekeli tanıma da aynı harfi yazmalı:
+    'ثَلْج' 'falc' gibi, 'ثَقِيل' 'vakil' gibi okunursa düşer."""
+    th = hedef.count("ث")
+    dh = hedef.count("ذ") + hedef.count("ظ")
+    if not th and not dh:
+        return 0, 1.0
+    net_th = sorted((p for p in tepe.get("θ", []) if p >= PELTEK_ESIK), reverse=True)
+    net_dh = sorted((p for p in tepe.get("ð", []) if p >= PELTEK_ESIK), reverse=True)
+    eksik = max(0, th - len(net_th)) + max(0, dh - len(net_dh))
+    if duyulan is not None:
+        eksik += max(0, th - duyulan.count("ث")) + max(0, dh - duyulan.count("ذ") - duyulan.count("ظ"))
+    tepeler = net_th[:th] + net_dh[:dh]
+    netlik = sum(tepeler) / (th + dh)
+    return eksik, round(netlik, 3)
 
 
 GIRTLAK = set("عءأإؤئهة")
@@ -219,18 +236,22 @@ def puanla(hedef, wav, sr, judge, fon, kind="kelime"):
     """(puan, geçti_mi, ayrıntı)"""
     import uret
     if not uret.kisa_mi(hedef, kind) and kind == "cumle":
-        ph = fon.duy(wav, sr)
+        ph, tepe = fon.duy_ayrintili(wav, sr)
         heard = judge.hear(wav, sr)
         s, ok, f = uret.puan(hedef, kind, heard, ph, wav, sr)
         hi = 1 if ("ج" in hedef and "ʒ" in {re.sub("[0-9ːˤ]", "", x) for x in ph}) else 0
         hi += harf_ihlali(hedef.replace("ج", ""), ph)
-        return round(s - 0.3 * hi, 3), bool(ok and hi == 0), {"h2": heard, "c": 0, "hi": hi, "ae": 0, "f": f["fonem"],
-                                                               "u": f["usim"], "fs": f["fazla_son"], "es": f["eksik_son"]}
-    ph = fon.duy(wav, sr)
+        pe, net = peltek(hedef, tepe)
+        hi += pe
+        return round(s - 0.3 * hi + 0.2 * net, 3), bool(ok and hi == 0), {
+            "h2": heard, "c": 0, "hi": hi, "ae": 0, "f": f["fonem"], "u": f["usim"], "fs": f["fazla_son"],
+            "es": f["eksik_son"], "pe": pe, "net": net}
+    ph, tepe = fon.duy_ayrintili(wav, sr)
     f = fonem.olc(hedef, ph)
     duyulan = judge.hear(iki_kez(wav, sr), sr)
     c = celiski(hedef, duyulan)
-    hi = harf_ihlali(hedef, ph)
+    pe, net = peltek(hedef, tepe, duyulan)
+    hi = harf_ihlali(hedef, ph) + pe
     ae = araya_unlu(hedef, ph)
     uo = unsuz_onay(hedef, duyulan, ph)
     c += son_unlu_celiskisi(hedef, ph)                       # أَنْتِ 'anta' duyulduysa
@@ -239,6 +260,6 @@ def puanla(hedef, wav, sr, judge, fon, kind="kelime"):
     gecti = (not bos and c == 0 and hi == 0 and ae == 0 and uo >= 0.6 and not f["fazla_son"]
              and f["usim"] >= 0.6 and not (yazili_son and f["eksik_son"]))
     puan = 0.0 if bos else (1.0 - 0.3 * c - 0.3 * hi - 0.3 * ae - 0.4 * (1 - uo) - 0.3 * f["fazla_son"]
-                            - 0.15 * f["eksik_son"] + 0.2 * f["usim"])
+                            - 0.15 * f["eksik_son"] + 0.2 * f["usim"] + 0.2 * net)
     return round(puan, 3), gecti, {"h2": duyulan, "c": c, "hi": hi, "ae": ae, "uo": uo, "f": f["fonem"],
-                                   "u": f["usim"], "fs": f["fazla_son"], "es": f["eksik_son"]}
+                                   "u": f["usim"], "fs": f["fazla_son"], "es": f["eksik_son"], "pe": pe, "net": net}

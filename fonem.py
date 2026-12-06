@@ -105,6 +105,36 @@ class Fonem:
             ids = self.model(x).logits.argmax(-1)
         return self.proc.batch_decode(ids)[0].split()
 
+    def duy_ayrintili(self, wav, sr):
+        """(fonemler, tepe): tepe['θ'] / tepe['ð'] = o fonemin duyulduğu her bölümdeki en yüksek olasılık.
+        Peltek harflerin (ث ذ ظ) ne kadar net söylendiğini ölçmek için."""
+        from scipy.signal import resample_poly
+        a = resample_poly(np.asarray(wav, dtype=np.float32), 16000, sr).astype(np.float32)
+        pad = np.zeros(int(0.15 * 16000), dtype=np.float32)
+        a = np.concatenate([pad, a, pad])
+        x = self.proc(a, sampling_rate=16000, return_tensors="pt").input_values.to(self.device)
+        with torch.no_grad():
+            logits = self.model(x).logits[0]
+        probs = logits.softmax(-1)
+        ids = logits.argmax(-1)
+        ph = self.proc.batch_decode(ids.unsqueeze(0))[0].split()
+        vocab = self.proc.tokenizer.get_vocab()
+        tepe = {}
+        for sembol in ("θ", "ð"):
+            j = vocab.get(sembol)
+            seg, cur = [], 0.0
+            if j is not None:
+                for t in range(len(ids)):
+                    if int(ids[t]) == j:
+                        cur = max(cur, float(probs[t, j]))
+                    elif cur:
+                        seg.append(cur)
+                        cur = 0.0
+                if cur:
+                    seg.append(cur)
+            tepe[sembol] = seg
+        return ph, tepe
+
 
 # ünsüz sınıfları: harf → kaba sınıf (vurgulu/vurgusuz aynı sınıf; hemze güvenilmez, sayılmaz)
 HARF_SINIF = {"ب": "b", "ت": "t", "ط": "t", "ث": "θ", "ج": "ʒ", "ح": "ħ", "خ": "x", "د": "d", "ض": "d", "ذ": "ð",
