@@ -62,6 +62,17 @@ def denemeler(say, kind):
     if PLAN == "3" and tasiyici.uygun_mu(say):        # taşıyıcı cümle: örnekler ve hile sırayla
         var = hileli(say) != say
         return [(s, 2 if n % 2 == 0 else 1, var and n % 4 in (0, 3), 1.0) for n, s in enumerate(TOHUMLAR)]
+    if PLAN == "8":                                   # peltek beşinci tur: 7. planda tutan ayar (şedde + 0,6 tempo) hep
+        bas = peltek_hile(say) != say
+        t = TOHUMLAR if kind != "cumle" else TOHUMLAR[:20]
+        out = []
+        for n, s in enumerate(t):
+            ref = ((3, 1) if "ث" in say else (2, 3))[n % 2]
+            if kind == "cumle":
+                out.append((s, ref, False, (0.9, 0.8)[(n // 2) % 2], False))
+            else:
+                out.append((s, ref, 2 if bas else False, (0.6, 0.65, 0.55)[(n // 2) % 3], False))
+        return out
     if PLAN == "7":                                   # peltek dördüncü tur: baştaki peltek harf şeddeli, çok yavaş
         bas = peltek_hile(say) != say
         t = TOHUMLAR if kind != "cumle" else TOHUMLAR[:20]
