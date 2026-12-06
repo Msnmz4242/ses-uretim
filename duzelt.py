@@ -51,6 +51,23 @@ def denemeler(say, kind):
     if PLAN == "3" and tasiyici.uygun_mu(say):        # taşıyıcı cümle: örnekler ve hile sırayla
         var = hileli(say) != say
         return [(s, 2 if n % 2 == 0 else 1, var and n % 4 in (0, 3), 1.0) for n, s in enumerate(TOHUMLAR)]
+    if PLAN == "5":                                   # peltek ikinci tur: üçüncü örnek ses, taşıyıcı cümle, çok tohum
+        var = hileli(say) != say
+        t = TOHUMLAR if kind != "cumle" else TOHUMLAR[:15]
+        tek = tasiyici.uygun_mu(say)
+        out = []
+        for n, s in enumerate(t):
+            if "ث" in say:
+                ref = (3, 1, 3)[n % 3]                    # üçüncü örnekte iki θ var (وَثَلَاثُونَ، الْمُثِيرِ)
+            else:
+                ref = (3, 2, 2)[n % 3]                    # ð: ikinci (جَاذِبًا) ve üçüncü örnek (بِهَذَا)
+            hile = "ج" in say and var and n % 2 == 0
+            if kind == "cumle":
+                tempo = (1.0, 0.9)[(n // 3) % 2]
+            else:
+                tempo = (0.85, 1.0, 0.75)[(n // 3) % 3]
+            out.append((s, ref, hile, tempo, tek and n % 2 == 1))
+        return out
     if PLAN == "4":                                   # peltek harfler (ث ذ ظ): bol deneme, iki örnek ses, yavaş tempo
         var = hileli(say) != say
         t = TOHUMLAR if kind != "cumle" else TOHUMLAR[:10]
@@ -88,6 +105,8 @@ def denemeler(say, kind):
     return out
 # ikinci örnek: aynı konuşmacı (Arabic Speech Corpus, Nawar Halabi), ج ve ذ'yi fasih okuduğu bir cümle
 REF2_TEXT = "أَتَاحَتْ لِلْبَائِعِ الْمُتَجَوِّلِ أَنْ يَكُونَ جَاذِبًا لِلْمُوَاطِنِ الْأَقَلِّ دَخْلًا"
+# üçüncü örnek: aynı konuşmacı; iki θ (وَثَلَاثُونَ، الْمُثِيرِ) ve bir ð (بِهَذَا)
+REF3_TEXT = "وَبِهَذَا يَبْقَى مِئَةٌ وَسِتَّةٌ وَثَلَاثُونَ مُحْتَجَزًا فِي الْمُعْتَقَلِ الْمُثِيرِ لِلْجَدَلْ"
 
 
 def oku(path):
@@ -114,6 +133,7 @@ def main():
     ap.add_argument("--mevcut", default="mevcut")
     ap.add_argument("--ref", default="ref.wav")
     ap.add_argument("--ref2", default="ref2.wav")
+    ap.add_argument("--ref3", default="ref3.wav")
     ap.add_argument("--cikti", default="ses_out")
     ap.add_argument("--parca", default="0/1")
     ap.add_argument("--sure", type=int, default=0)
@@ -151,15 +171,17 @@ def main():
                     U.normalize_last_word = lambda t: t.strip()
                     from silma_tts.api import SilmaTTS
                     tts = SilmaTTS(device=device)
-                for n_try, (seed, ref, hile, tempo) in enumerate(denemeler(say, kind), 1):
-                    if ref == 2 and not os.path.exists(args.ref2):
+                for n_try, dn in enumerate(denemeler(say, kind), 1):
+                    seed, ref, hile, tempo = dn[:4]
+                    if (ref == 2 and not os.path.exists(args.ref2)) or (ref == 3 and not os.path.exists(args.ref3)):
                         ref = 1
                     gen = hileli(say) if hile else say
-                    tasi = PLAN == "3" and tasiyici.uygun_mu(say)
+                    tasi = (dn[4] if len(dn) > 4 else PLAN == "3") and tasiyici.uygun_mu(say)
                     if tasi:
                         gen = f"{tasiyici.TASIYICILAR[0]} {gen}"
-                    wav, sr, _ = tts.infer(ref_file=args.ref2 if ref == 2 else args.ref,
-                                           ref_text=REF2_TEXT if ref == 2 else uret.REF_TEXT, gen_text=gen, file_wave=tmp,
+                    ref_file, ref_text = {1: (args.ref, uret.REF_TEXT), 2: (args.ref2, REF2_TEXT),
+                                          3: (args.ref3, REF3_TEXT)}[ref]
+                    wav, sr, _ = tts.infer(ref_file=ref_file, ref_text=ref_text, gen_text=gen, file_wave=tmp,
                                            seed=seed, nfe_step=16, remove_silence=False,
                                            show_info=lambda *a, **kw: None, speed=uret.hiz(gen, tempo),
                                            force_tashkeel=False)
@@ -170,7 +192,7 @@ def main():
                         if wav is None:
                             continue
                     p, ok, d = denetim.puanla(say, wav, sr, judge, fon, kind)
-                    d.update(ref=ref, hile=int(hile), tempo=tempo or uret.TEMPO)
+                    d.update(ref=ref, hile=int(hile), tempo=tempo or uret.TEMPO, tasi=int(bool(tasi)))
                     if best is None or p > best[0] or (ok and not best[1]):
                         best = (p, ok, "yeni", wav, sr, d, n_try)
                     if ok:
