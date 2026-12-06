@@ -46,11 +46,32 @@ def hileli(say):
     return "".join(out)
 
 
+def peltek_hile(say):
+    """Kelime başındaki ث / ذ / ظ'yi modele şeddeli yazar (ثُلُث → ثُّلُث): peltek ses uzar, 's' / 'z' okunması
+    zorlaşır. Denetim her zaman asıl metne göre yapılır."""
+    out = []
+    for w in say.split(" "):
+        if w[:1] in "ثذظ" and "ّ" not in w[1:3]:
+            w = w[0] + "ّ" + w[1:]
+        out.append(w)
+    return " ".join(out)
+
+
 def denemeler(say, kind):
     """[(tohum, örnek no, hile mi, tempo)]"""
     if PLAN == "3" and tasiyici.uygun_mu(say):        # taşıyıcı cümle: örnekler ve hile sırayla
         var = hileli(say) != say
         return [(s, 2 if n % 2 == 0 else 1, var and n % 4 in (0, 3), 1.0) for n, s in enumerate(TOHUMLAR)]
+    if PLAN == "7":                                   # peltek dördüncü tur: baştaki peltek harf şeddeli, çok yavaş
+        bas = peltek_hile(say) != say
+        t = TOHUMLAR if kind != "cumle" else TOHUMLAR[:20]
+        out = []
+        for n, s in enumerate(t):
+            ref = ((3, 1) if "ث" in say else (2, 3))[n % 2]
+            hile = 2 if bas and n % 2 == 0 else False
+            tempo = ((1.0, 0.9) if kind == "cumle" else (0.7, 0.6, 0.8))[(n // 2) % (2 if kind == "cumle" else 3)]
+            out.append((s, ref, hile, tempo, False))
+        return out
     if PLAN == "6":                                   # peltek üçüncü tur: taşıyıcısız, daha yavaş tempolar, en çok tohum
         var = hileli(say) != say
         t = TOHUMLAR if kind != "cumle" else TOHUMLAR[:20]
@@ -185,7 +206,7 @@ def main():
                     seed, ref, hile, tempo = dn[:4]
                     if (ref == 2 and not os.path.exists(args.ref2)) or (ref == 3 and not os.path.exists(args.ref3)):
                         ref = 1
-                    gen = hileli(say) if hile else say
+                    gen = peltek_hile(say) if hile == 2 else (hileli(say) if hile else say)
                     tasi = (dn[4] if len(dn) > 4 else PLAN == "3") and tasiyici.uygun_mu(say)
                     if tasi:
                         gen = f"{tasiyici.TASIYICILAR[0]} {gen}"
