@@ -51,6 +51,16 @@ def denemeler(say, kind):
     if PLAN == "3" and tasiyici.uygun_mu(say):        # taşıyıcı cümle: örnekler ve hile sırayla
         var = hileli(say) != say
         return [(s, 2 if n % 2 == 0 else 1, var and n % 4 in (0, 3), 1.0) for n, s in enumerate(TOHUMLAR)]
+    if PLAN == "6":                                   # peltek üçüncü tur: taşıyıcısız, daha yavaş tempolar, en çok tohum
+        var = hileli(say) != say
+        t = TOHUMLAR if kind != "cumle" else TOHUMLAR[:20]
+        out = []
+        for n, s in enumerate(t):
+            ref = ((3, 1, 3) if "ث" in say else (3, 2, 2))[n % 3]
+            hile = "ج" in say and var and n % 2 == 0
+            tempo = ((1.0, 0.9) if kind == "cumle" else (0.8, 0.7, 0.9, 1.0))[(n // 3) % (2 if kind == "cumle" else 4)]
+            out.append((s, ref, hile, tempo, False))
+        return out
     if PLAN == "5":                                   # peltek ikinci tur: üçüncü örnek ses, taşıyıcı cümle, çok tohum
         var = hileli(say) != say
         t = TOHUMLAR if kind != "cumle" else TOHUMLAR[:15]
@@ -192,6 +202,8 @@ def main():
                         if wav is None:
                             continue
                     p, ok, d = denetim.puanla(say, wav, sr, judge, fon, kind)
+                    if tasi and len((d.get("h2") or "").split()) > len(say.split()):
+                        ok, p = False, p - 1.0                 # taşıyıcıdan kalıntı duyuluyor (ذَا ظَرْف): geçersiz
                     d.update(ref=ref, hile=int(hile), tempo=tempo or uret.TEMPO, tasi=int(bool(tasi)))
                     if best is None or p > best[0] or (ok and not best[1]):
                         best = (p, ok, "yeni", wav, sr, d, n_try)
