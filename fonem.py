@@ -87,6 +87,9 @@ def son_unlu_mu(ph):
     return False
 
 
+GIRTLAK_FONEM = {"ه": ("h",), "ح": ("ħ",), "خ": ("x", "χ"), "ع": ("ʕ",), "غ": ("ɣ", "ʁ"), "ق": ("q",)}
+
+
 class Fonem:
     def __init__(self, device="cpu"):
         from transformers import AutoProcessor, Wav2Vec2ForCTC
@@ -133,6 +136,21 @@ class Fonem:
                 if cur:
                     seg.append(cur)
             tepe[sembol] = seg
+        # boğaz harfleri: sembol olasılığının 0,1'i geçtiği her bölümün tepesi (en olası sembol olmasa da sayılır;
+        # insan kaydında ħ / ʕ tepesi 0,4 civarı çıkıyor)
+        for harf, semboller in GIRTLAK_FONEM.items():
+            idx = [vocab[s] for s in semboller if s in vocab]
+            seg, cur = [], 0.0
+            if idx:
+                for v in probs[:, idx].sum(-1).tolist():
+                    if v >= 0.1:
+                        cur = max(cur, v)
+                    elif cur:
+                        seg.append(cur)
+                        cur = 0.0
+                if cur:
+                    seg.append(cur)
+            tepe[harf] = seg
         return ph, tepe
 
 

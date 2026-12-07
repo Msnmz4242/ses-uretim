@@ -62,6 +62,15 @@ def denemeler(say, kind):
     if PLAN == "3" and tasiyici.uygun_mu(say):        # taşıyıcı cümle: örnekler ve hile sırayla
         var = hileli(say) != say
         return [(s, 2 if n % 2 == 0 else 1, var and n % 4 in (0, 3), 1.0) for n, s in enumerate(TOHUMLAR)]
+    if PLAN == "9":                                   # boğaz harfleri (ه ح خ ع غ ق): üç örnek ses, değişen tempo
+        var = hileli(say) != say
+        t = TOHUMLAR if kind in ("harf", "hece") else TOHUMLAR[:8] if kind == "cumle" else TOHUMLAR[:12]
+        out = []
+        for n, s in enumerate(t):
+            hile = "ج" in say and var and n % 2 == 0
+            tempo = ((1.0, 0.9) if kind == "cumle" else (0.9, 1.0, 0.8))[(n // 3) % (2 if kind == "cumle" else 3)]
+            out.append((s, (1, 2, 3)[n % 3], hile, tempo, False))
+        return out
     if PLAN == "8":                                   # peltek beşinci tur: 7. planda tutan ayar (şedde + 0,6 tempo) hep
         bas = peltek_hile(say) != say
         t = TOHUMLAR if kind != "cumle" else TOHUMLAR[:20]
@@ -248,7 +257,8 @@ def main():
                 index[k] = {"t": text, "v": say, "k": kind, "ok": bool(ok), "s": p, "n": n_try, "h": d["h2"],
                             "f": d["f"], "u": d["u"], "c": d["c"], "hi": d["hi"], "ae": d.get("ae", 0), "fs": d["fs"],
                             "es": d["es"], "ref": d.get("ref"), "hile": d.get("hile", 0), "tempo": d.get("tempo"),
-                            "pe": d.get("pe", 0), "net": d.get("net", 1.0)}
+                            "pe": d.get("pe", 0), "net": d.get("net", 1.0), "ge": d.get("ge", 0),
+                            "gnet": d.get("gnet", 1.0)}
         except Exception:
             import traceback
             traceback.print_exc()

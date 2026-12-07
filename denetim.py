@@ -7,6 +7,7 @@
      kelime içinde sükûnlu iki ünsüzün arasına giren ünlü (صَرْف → saraf).
   Ünsüzler: her ünsüzü en az bir kulak duymalı (طَاءْ 'fa', ضَ 'ba', ظَ 'va' gibi yanlış harfler).
 """
+import collections
 import difflib
 import re
 
@@ -89,6 +90,41 @@ def peltek(hedef, tepe, duyulan=None):
     tepeler = net_th[:th] + net_dh[:dh]
     netlik = sum(tepeler) / (th + dh)
     return eksik, round(netlik, 3)
+
+
+# boğaz harfleri: fonem kulağında en az bu olasılıkla duyulmalı (insan kaydında ħ / ʕ ≈ 0,4; h, q, x ≈ 0,8)
+GIRTLAK_ESIK = {"ه": 0.3, "ح": 0.25, "خ": 0.3, "ع": 0.25, "غ": 0.2, "ق": 0.3}
+
+
+def girtlak_beklenen(hedef):
+    """Söylenmesi gereken boğaz harfleri (ه ح خ ع غ ق) sayısı; vakıfta en sondaki harekesiz ه ve ع sayılmaz."""
+    say = collections.Counter()
+    words = re.sub(f"[^{LETTER}{MARK} ]", " ", hedef.replace("\u200c", "")).split()
+    for wi, w in enumerate(words):
+        us = re.findall(f"([{LETTER}])([{MARK}]*)", w)
+        for n, (ch, mk) in enumerate(us):
+            if ch not in GIRTLAK_ESIK:
+                continue
+            if ch in "هع" and wi == len(words) - 1 and n == len(us) - 1 and not re.search("[ًٌٍَُِ]", mk):
+                continue
+            say[ch] += 1
+    return say
+
+
+def girtlak(hedef, tepe, duyulan=None):
+    """İki kulakla boğaz harfi sayımı: fonem kulağında eşiği geçen bölüm sayısı ve (kısa metinlerde) harekeli
+    tanımadaki harf sayısı beklenenden az olmamalı. (eksik, ortalama tepe)"""
+    bek = girtlak_beklenen(hedef)
+    if not bek:
+        return 0, 1.0
+    eksik, tepeler = 0, []
+    for ch, n in bek.items():
+        net = sorted((p for p in tepe.get(ch, []) if p >= GIRTLAK_ESIK[ch]), reverse=True)
+        eksik += max(0, n - len(net))
+        if duyulan is not None:
+            eksik += max(0, n - duyulan.count(ch))
+        tepeler += net[:n] + [0.0] * max(0, n - len(net))
+    return eksik, round(sum(tepeler) / len(tepeler), 3)
 
 
 GIRTLAK = set("عءأإؤئهة")
@@ -242,16 +278,18 @@ def puanla(hedef, wav, sr, judge, fon, kind="kelime"):
         hi = 1 if ("ج" in hedef and "ʒ" in {re.sub("[0-9ːˤ]", "", x) for x in ph}) else 0
         hi += harf_ihlali(hedef.replace("ج", ""), ph)
         pe, net = peltek(hedef, tepe)
-        hi += pe
-        return round(s - 0.3 * hi + 0.2 * net, 3), bool(ok and hi == 0), {
+        ge, gnet = girtlak(hedef, tepe)
+        hi += pe + ge
+        return round(s - 0.3 * hi + 0.2 * net + 0.2 * gnet, 3), bool(ok and hi == 0), {
             "h2": heard, "c": 0, "hi": hi, "ae": 0, "f": f["fonem"], "u": f["usim"], "fs": f["fazla_son"],
-            "es": f["eksik_son"], "pe": pe, "net": net}
+            "es": f["eksik_son"], "pe": pe, "net": net, "ge": ge, "gnet": gnet}
     ph, tepe = fon.duy_ayrintili(wav, sr)
     f = fonem.olc(hedef, ph)
     duyulan = judge.hear(iki_kez(wav, sr), sr)
     c = celiski(hedef, duyulan)
     pe, net = peltek(hedef, tepe, duyulan)
-    hi = harf_ihlali(hedef, ph) + pe
+    ge, gnet = girtlak(hedef, tepe, duyulan)
+    hi = harf_ihlali(hedef, ph) + pe + ge
     ae = araya_unlu(hedef, ph)
     uo = unsuz_onay(hedef, duyulan, ph)
     c += son_unlu_celiskisi(hedef, ph)                       # أَنْتِ 'anta' duyulduysa
@@ -260,6 +298,7 @@ def puanla(hedef, wav, sr, judge, fon, kind="kelime"):
     gecti = (not bos and c == 0 and hi == 0 and ae == 0 and uo >= 0.6 and not f["fazla_son"]
              and f["usim"] >= 0.6 and not (yazili_son and f["eksik_son"]))
     puan = 0.0 if bos else (1.0 - 0.3 * c - 0.3 * hi - 0.3 * ae - 0.4 * (1 - uo) - 0.3 * f["fazla_son"]
-                            - 0.15 * f["eksik_son"] + 0.2 * f["usim"] + 0.2 * net)
+                            - 0.15 * f["eksik_son"] + 0.2 * f["usim"] + 0.2 * net + 0.2 * gnet)
     return round(puan, 3), gecti, {"h2": duyulan, "c": c, "hi": hi, "ae": ae, "uo": uo, "f": f["fonem"],
-                                   "u": f["usim"], "fs": f["fazla_son"], "es": f["eksik_son"], "pe": pe, "net": net}
+                                   "u": f["usim"], "fs": f["fazla_son"], "es": f["eksik_son"], "pe": pe, "net": net,
+                                   "ge": ge, "gnet": gnet}
