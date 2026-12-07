@@ -62,6 +62,19 @@ def denemeler(say, kind):
     if PLAN == "3" and tasiyici.uygun_mu(say):        # taşıyıcı cümle: örnekler ve hile sırayla
         var = hileli(say) != say
         return [(s, 2 if n % 2 == 0 else 1, var and n % 4 in (0, 3), 1.0) for n, s in enumerate(TOHUMLAR)]
+    if PLAN == "10":                                  # boğaz harfleri 2. tur: daha yavaş tempo, tek kelimede taşıyıcı
+        var = hileli(say) != say
+        t = TOHUMLAR if kind in ("harf", "hece") else TOHUMLAR[:8] if kind == "cumle" else TOHUMLAR[:12]
+        tek = tasiyici.uygun_mu(say)
+        out = []
+        for n, s in enumerate(t):
+            hile = "ج" in say and var and n % 2 == 0
+            if kind == "cumle":
+                tempo = (0.9, 0.85)[(n // 3) % 2]
+            else:
+                tempo = (0.8, 0.9, 0.7)[(n // 3) % 3]
+            out.append((s, (1, 2, 3)[n % 3], hile, tempo, tek and n % 3 == 2))
+        return out
     if PLAN == "9":                                   # boğaz harfleri (ه ح خ ع غ ق): üç örnek ses, değişen tempo
         var = hileli(say) != say
         t = TOHUMLAR if kind in ("harf", "hece") else TOHUMLAR[:8] if kind == "cumle" else TOHUMLAR[:12]
