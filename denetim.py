@@ -111,6 +111,23 @@ def girtlak_beklenen(hedef):
     return say
 
 
+HECE_FONEM = {"s.": "ʃ", "ts.": "ʒ", "ʂ": "ʃ", "ɕ": "ʃ", "tɕ": "ʒ", "tʃ": "ʒ", "ʁ": "ɣ", "χ": "x"}
+
+
+def hece_fazla(hedef, ph):
+    """Hece / harf adı seslerinde hedefte olmayan bir ünsüz duyuldu mu (طَ yerine 'ba', حِ sonrası 'd')? Tenvin n'si,
+    w / j kaymaları ve h sayılmaz. Fazla ünsüz sayısı."""
+    hedefte = set(fonem.hedef_unsuz(hedef))
+    serbest = {"w", "j", "h"} | ({"n"} if re.search("[ًٌٍ]", hedef) else set())
+    fazla = 0
+    for p in ph:
+        b = re.sub("[ːˤ0-9]", "", p)
+        c = HECE_FONEM.get(b) or fonem.FONEM_SINIF.get(b) or fonem.FONEM_SINIF.get(b.rstrip("."), "")
+        if c and c not in hedefte and c not in serbest:
+            fazla += 1
+    return fazla
+
+
 def girtlak(hedef, tepe, duyulan=None):
     """İki kulakla boğaz harfi sayımı: fonem kulağında eşiği geçen bölüm sayısı ve (kısa metinlerde) harekeli
     tanımadaki harf sayısı beklenenden az olmamalı. (eksik, ortalama tepe)"""
@@ -293,6 +310,8 @@ def puanla(hedef, wav, sr, judge, fon, kind="kelime"):
     ae = araya_unlu(hedef, ph)
     uo = unsuz_onay(hedef, duyulan, ph)
     c += son_unlu_celiskisi(hedef, ph)                       # أَنْتِ 'anta' duyulduysa
+    if kind in ("hece", "harf"):
+        c += hece_fazla(hedef, ph)                           # elifbada fazladan ünsüz duyulmasın
     yazili_son = son_unlu_hedef(hedef) is not None
     bos = (not ph) or fonem.duz_mu(wav)
     gecti = (not bos and c == 0 and hi == 0 and ae == 0 and uo >= 0.6 and not f["fazla_son"]

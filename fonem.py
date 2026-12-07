@@ -88,6 +88,8 @@ def son_unlu_mu(ph):
 
 
 GIRTLAK_FONEM = {"ه": ("h",), "ح": ("ħ",), "خ": ("x", "χ"), "ع": ("ʕ",), "غ": ("ɣ", "ʁ"), "ق": ("q",)}
+GIRTLAK_RAKIP = {"ه": ("ħ", "x", "χ"), "ح": ("h", "x", "χ", "ʕ"), "خ": ("ħ", "h", "k", "q", "f"), "ع": ("ʔ", "ħ"),
+                 "غ": ("r", "ɾ", "ɹ", "q", "x", "χ"), "ق": ("k", "ʔ", "ɡ", "g")}
 
 
 class Fonem:
@@ -138,17 +140,24 @@ class Fonem:
             tepe[sembol] = seg
         # boğaz harfleri: sembol olasılığının 0,1'i geçtiği her bölümün tepesi (en olası sembol olmasa da sayılır;
         # insan kaydında ħ / ʕ tepesi 0,4 civarı çıkıyor)
+        # yalnız 'baskın' bölümler sayılır: hedef sesin olasılığı, karıştırıldığı seslerden (ح için h / x, ع için ʔ)
+        # en az bir anda yüksek olmalı (ح'nin ه ya da خ gibi, ع'nin hemze gibi çıkması böylece yakalanır)
         for harf, semboller in GIRTLAK_FONEM.items():
             idx = [vocab[s] for s in semboller if s in vocab]
-            seg, cur = [], 0.0
+            rid = [vocab[s] for s in GIRTLAK_RAKIP.get(harf, ()) if s in vocab]
+            seg, cur, bas = [], 0.0, False
             if idx:
-                for v in probs[:, idx].sum(-1).tolist():
+                h = probs[:, idx].sum(-1).tolist()
+                r = probs[:, rid].max(-1).values.tolist() if rid else [0.0] * len(h)
+                for v, rv in zip(h, r):
                     if v >= 0.1:
                         cur = max(cur, v)
+                        bas = bas or v > rv
                     elif cur:
-                        seg.append(cur)
-                        cur = 0.0
-                if cur:
+                        if bas:
+                            seg.append(cur)
+                        cur, bas = 0.0, False
+                if cur and bas:
                     seg.append(cur)
             tepe[harf] = seg
         return ph, tepe
