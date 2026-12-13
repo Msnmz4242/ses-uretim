@@ -62,6 +62,15 @@ def denemeler(say, kind):
     if PLAN == "3" and tasiyici.uygun_mu(say):        # taşıyıcı cümle: örnekler ve hile sırayla
         var = hileli(say) != say
         return [(s, 2 if n % 2 == 0 else 1, var and n % 4 in (0, 3), 1.0) for n, s in enumerate(TOHUMLAR)]
+    if PLAN == "12":                                  # yeni ses (Omar): her metin baştan, yalnız onun örneğiyle
+        var = hileli(say) != say
+        t = TOHUMLAR[:16] if kind in ("harf", "hece") else TOHUMLAR[:6] if kind == "cumle" else TOHUMLAR[:10]
+        out = []
+        for n, s in enumerate(t):
+            hile = "ج" in say and var and n % 2 == 0
+            tempo = (1.0, 0.93, 0.86)[(n // 2) % 3]           # titreme yapmasın diye çok yavaşlatmadan
+            out.append((s, 4, hile, tempo, False))
+        return out
     if PLAN == "11":                                  # boğaz harfleri 3. tur: baskınlık denetimi (ح/ه/خ, ع/ء ayrımı)
         var = hileli(say) != say
         t = TOHUMLAR if kind in ("harf", "hece") else TOHUMLAR[:8] if kind == "cumle" else TOHUMLAR[:12]
@@ -180,6 +189,10 @@ def denemeler(say, kind):
 # ikinci örnek: aynı konuşmacı (Arabic Speech Corpus, Nawar Halabi), ج ve ذ'yi fasih okuduğu bir cümle
 REF2_TEXT = "أَتَاحَتْ لِلْبَائِعِ الْمُتَجَوِّلِ أَنْ يَكُونَ جَاذِبًا لِلْمُوَاطِنِ الْأَقَلِّ دَخْلًا"
 # üçüncü örnek: aynı konuşmacı; iki θ (وَثَلَاثُونَ، الْمُثِيرِ) ve bir ð (بِهَذَا)
+# yeni ses (Aralık 2026): Omar H. Eldahan, LibriVox "Tabai al-Istibdad" 2. bölüm (kamu malı kayıt)
+REF4_TEXT = "فِي حُقُوقِ قَوْمٍ بِالْمَشِيئَةِ وَبِلَا خَوْفِ تَبِعَةٍ، وَقَدْ تَطْرَأُ مَزِيدَاتٌ"
+SN_HARF_REF4 = 6.83 / 87                                 # bu örnekte harf başına süre (sn)
+YENI_SES = ("12",)                                       # bu planlar yalnız yeni sesle üretir
 REF3_TEXT = "وَبِهَذَا يَبْقَى مِئَةٌ وَسِتَّةٌ وَثَلَاثُونَ مُحْتَجَزًا فِي الْمُعْتَقَلِ الْمُثِيرِ لِلْجَدَلْ"
 
 
@@ -208,10 +221,13 @@ def main():
     ap.add_argument("--ref", default="ref.wav")
     ap.add_argument("--ref2", default="ref2.wav")
     ap.add_argument("--ref3", default="ref3.wav")
+    ap.add_argument("--ref4", default="ref_omar.wav")
     ap.add_argument("--cikti", default="ses_out")
     ap.add_argument("--parca", default="0/1")
     ap.add_argument("--sure", type=int, default=0)
     args = ap.parse_args()
+    if PLAN in YENI_SES:
+        uret.SN_HARF = SN_HARF_REF4                         # kısa metinlerde en az süre, yeni sesin hızına göre
     device = "cuda" if torch.cuda.is_available() else "cpu"
     judge = uret.Judge(device)
     fon = fonem.Fonem(device)
@@ -235,7 +251,7 @@ def main():
         try:
             best = None
             eski = os.path.join(args.mevcut, k + ".ogg")
-            if os.path.exists(eski) and not it.get("z"):           # z: okunuşu değişti, eskisi geçersiz
+            if os.path.exists(eski) and not it.get("z") and PLAN not in YENI_SES:   # z: okunuşu değişti, eskisi geçersiz
                 w, sr = oku(eski)
                 p, ok, d = denetim.puanla(say, w, sr, judge, fon, kind)
                 best = (p, ok, "eski", None, sr, d, 0)
@@ -247,6 +263,8 @@ def main():
                     tts = SilmaTTS(device=device)
                 for n_try, dn in enumerate(denemeler(say, kind), 1):
                     seed, ref, hile, tempo = dn[:4]
+                    if ref == 4 and not os.path.exists(args.ref4):
+                        raise FileNotFoundError("yeni sesin örneği yok")   # eski sese düşmesin
                     if (ref == 2 and not os.path.exists(args.ref2)) or (ref == 3 and not os.path.exists(args.ref3)):
                         ref = 1
                     gen = peltek_hile(say) if hile == 2 else (hileli(say) if hile else say)
@@ -254,7 +272,7 @@ def main():
                     if tasi:
                         gen = f"{tasiyici.TASIYICILAR[0]} {gen}"
                     ref_file, ref_text = {1: (args.ref, uret.REF_TEXT), 2: (args.ref2, REF2_TEXT),
-                                          3: (args.ref3, REF3_TEXT)}[ref]
+                                          3: (args.ref3, REF3_TEXT), 4: (args.ref4, REF4_TEXT)}[ref]
                     wav, sr, _ = tts.infer(ref_file=ref_file, ref_text=ref_text, gen_text=gen, file_wave=tmp,
                                            seed=seed, nfe_step=16, remove_silence=False,
                                            show_info=lambda *a, **kw: None, speed=uret.hiz(gen, tempo),
