@@ -60,7 +60,7 @@ def hedef(text):
 
 def sinif(ph, gevsek=False):
     """Fonemler → ünlü sınıfları; art arda aynı ünlü tek sayılır (aː, a a).
-    gevsek: e / ɛ 'E' olur; E hem fethayla hem kesrayla eşleşir (bkz. oran)."""
+    gevsek: e / ɛ 'E' olur (fetha da kesra da olabilir), ə '*' olur (zayıflamış herhangi bir kısa ünlü)."""
     out, prev = [], None
     for p in ph:
         base = re.sub("[ːˤ0-9]", "", p)
@@ -69,6 +69,8 @@ def sinif(ph, gevsek=False):
             c = "a"
         elif gevsek and base[:1] in E:
             c = "E"
+        elif gevsek and base == "ə":
+            c = "*"
         elif base[:1] in I:
             c = "i"
         elif base[:1] in U:
@@ -212,16 +214,69 @@ def duyulan_unsuz(ph):
     return out
 
 
-def oran_gevsek(tv, hv):
-    """Yalnız birebir eşleşmede 1.0 (yoksa 0.0): duyulan 'E', hedefteki i ile ya da son ünlü olmayan a ile eşleşir.
-    Ünlü eksik / fazla duyulduysa ya da sondaki fetha 'e' olduysa (خَمْسَةَ → xamse) yardım etmez."""
+def hedef_uzun(text):
+    """hedef() ünlüleriyle aynı sırada: o ünlü uzun mu (فَا / فِي / فُو, آ, ٰ)."""
+    t = re.sub(f"[^{LETTER}{MARK} ]", " ", text.replace("‌", ""))
+    words = t.split()
+    out = []
+    for wi, w in enumerate(words):
+        us = _units(w)
+        for n, (ch, mk) in enumerate(us):
+            mk = mk.replace("ّ", "")
+            v = VOWEL_OF.get(mk[-1:], "") if mk else ""
+            nxt, nmk = (us[n + 1][0], us[n + 1][1].replace("ّ", "")) if n + 1 < len(us) else ("", "")
+            if v:
+                tenvin = mk[-1:] in "ًٌٍ"                       # كِتَابًا'nın sonundaki elif uzatmaz
+                uzun = mk[-1:] == "ٰ" or (bool(nxt) and not nmk and not tenvin
+                                         and ((v == "a" and nxt in "اى") or (v == "i" and nxt == "ي")
+                                              or (v == "u" and nxt == "و")))
+                out.append(uzun)
+            elif ch == "آ":
+                out.append(True)
+            elif n == 0 and ch == "ا" and wi == 0 and len(us) > 1:
+                out.append(False)
+    return out
+
+
+def oran_gevsek(tv, hv, uzun=None, koru_son=False):
+    """Yalnız birebir eşleşmede 1.0 (yoksa 0.0). Duyulan 'E' hedefteki kısa fetha ya da kesrayla, '*' herhangi bir
+    kısa ünlüyle eşleşir. Uzun ā'nın e / ɛ duyulması (imale: كَانَ → ken, دَال → del) ve sondaki ünlünün öyle
+    duyulması (koru_son: ünlü ya da ة / ه ile biten metin; خَمْسَةَ → xamse, جَنَّه → janne) kabul edilmez."""
     if not tv or len(tv) != len(hv):
         return 0.0
+    uzun = uzun if uzun and len(uzun) == len(tv) else [False] * len(tv)
     for k, (t, h) in enumerate(zip(tv, hv)):
-        if t == h or (h == "E" and (t == "i" or (t == "a" and k < len(tv) - 1))):
+        serbest = not uzun[k] and not (koru_son and k == len(tv) - 1)
+        if t == h or (h == "E" and (t == "i" or (t == "a" and serbest))) or (h == "*" and serbest):
             continue
         return 0.0
     return 1.0
+
+
+def _eslesir(t, h, uzun, son):
+    serbest = not uzun and not son
+    return t == h or (h == "E" and (t == "i" or (t == "a" and serbest))) or (h == "*" and serbest)
+
+
+def tutarli_eksik(text, ph):
+    """Cümlede fonem tanıma hızlı okunan kısa ünlüleri yutabiliyor. Duyulan ünlülerin hepsi (uzun cümlede biri hariç)
+    sırayla hedefin ünlüleriyle eşleşiyor ve hedefin en az yarısı duyulduysa True: eksik ama yanlış ünlü yok."""
+    tv, son = hedef(text)
+    hv = sinif(ph, True)
+    if not tv or len(hv) < 0.5 * len(tv):
+        return False
+    uz = hedef_uzun(text)
+    uz = uz if len(uz) == len(tv) else [False] * len(tv)
+    koru = son == "unlu" or re.sub(f"[{MARK}]", "", text).rstrip()[-1:] in ("ه", "ة")
+    n, m = len(tv), len(hv)
+    L = [[0] * (m + 1) for _ in range(n + 1)]
+    for i in range(n):
+        for j in range(m):
+            if _eslesir(tv[i], hv[j], uz[i], koru and i == n - 1):
+                L[i + 1][j + 1] = L[i][j] + 1
+            else:
+                L[i + 1][j + 1] = max(L[i][j + 1], L[i + 1][j])
+    return L[n][m] >= m - (1 if n >= 8 else 0)
 
 
 def olc(text, ph):
@@ -233,7 +288,8 @@ def olc(text, ph):
     tc, hc = hedef_unsuz(text), duyulan_unsuz(ph)
     csim = difflib.SequenceMatcher(None, tc, hc).ratio() if (tc or hc) else 1.0
     end_v = son_unlu_mu(ph)
-    usim_g = max(sim, oran_gevsek(tv, sinif(ph, True)))          # yalnız Whisper fethayı doğrularsa kullanılır
+    koru = son == "unlu" or re.sub(f"[{MARK}]", "", text).rstrip()[-1:] in ("ه", "ة")
+    usim_g = max(sim, oran_gevsek(tv, sinif(ph, True), hedef_uzun(text), koru))          # yalnız Whisper fethayı doğrularsa kullanılır
     return {"usim": round(sim, 3), "usim_g": round(usim_g, 3), "utam": tv == hv, "csim": round(csim, 3), "fazla_son": son == "unsuz" and end_v,
             "eksik_son": son == "unlu" and not end_v, "hedef": "".join(tv), "duyulan": "".join(hv),
             "hedef_c": "".join(tc), "duyulan_c": "".join(hc), "fonem": " ".join(ph)}

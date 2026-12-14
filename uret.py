@@ -246,6 +246,7 @@ def puan(text, kind, heard, ph, wav, sr):
         ok = f["utam"] and not f["fazla_son"] and not f["eksik_son"]
         return 0.85 * f["usim"] + 0.15 * f["csim"] - ceza, ok, f
     s, ok = score(text, kind, heard, dur)
+    f["ok_unlusuz"] = bool(ok and not f["fazla_son"])     # ünlü benzerliği dışında her şey tamam (denetim bakar)
     ok = ok and f["usim"] >= 0.7 and not f["fazla_son"]
     return 0.55 * s + 0.35 * f["usim"] + 0.1 * f["csim"] - ceza, ok, f
 

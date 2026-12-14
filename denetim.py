@@ -60,9 +60,9 @@ def celiski(hedef, duyulan):
     return n
 
 
-def fetha_onay(hedef, duyulan):
-    """Harekeli tanıma hedefteki her fethayı (son harf hariç) açıkça fetha duyduysa True.
-    Fonem tanıma fethayı e / ɛ duyduğunda (Omar'ın sesinde [æ]) gevşek ünlü ölçüsü ancak böyle kullanılır."""
+def harekeler_onay(hedef, duyulan):
+    """Harekeli tanıma hedefteki her kısa ünlüyü (son harf hariç) aynen duyduysa True. Fonem tanıma ünlüyü
+    e / ɛ / ə duyduğunda (Omar'ın sesinde fetha [æ], hızlı okuyuşta zayıf ünlü) gevşek ölçü ancak böyle kullanılır."""
     t, h = iskelet(hedef), iskelet(duyulan)
     if not t or not h:
         return False
@@ -70,9 +70,9 @@ def fetha_onay(hedef, duyulan):
     gor = {}
     for a, b, size in sm.get_matching_blocks():
         for k in range(size):
-            gor[a + k] = h[b + k][1]
-    fethalar = [i for i, (ch, v) in enumerate(t) if v == "a" and i < len(t) - 1]
-    return bool(fethalar) and all(gor.get(i) == "a" for i in fethalar)
+            gor.setdefault(a + k, h[b + k][1])
+    kisa = [i for i, (ch, v) in enumerate(t) if v in ("a", "i", "u") and i < len(t) - 1]
+    return bool(kisa) and all(gor.get(i) == t[i][1] for i in kisa)
 
 
 def harf_ihlali(hedef, ph):
@@ -307,6 +307,8 @@ def puanla(hedef, wav, sr, judge, fon, kind="kelime"):
         ph, tepe = fon.duy_ayrintili(wav, sr)
         heard = judge.hear(wav, sr)
         s, ok, f = uret.puan(hedef, kind, heard, ph, wav, sr)
+        if not ok and f.get("ok_unlusuz") and fonem.tutarli_eksik(hedef, ph) and harekeler_onay(hedef, heard):
+            ok = True          # fonem tanıma kısa ünlüleri yuttu ama yanlış ünlü duymadı; harekeli tanıma hepsini aynen duydu
         hi = 1 if ("ج" in hedef and "ʒ" in {re.sub("[0-9ːˤ]", "", x) for x in ph}) else 0
         hi += harf_ihlali(hedef.replace("ج", ""), ph)
         pe, net = peltek(hedef, tepe)
@@ -330,8 +332,8 @@ def puanla(hedef, wav, sr, judge, fon, kind="kelime"):
     yazili_son = son_unlu_hedef(hedef) is not None
     bos = (not ph) or fonem.duz_mu(wav)
     us = f["usim"]
-    if c == 0 and f.get("usim_g", 0) > us and fetha_onay(hedef, duyulan):
-        us = f["usim_g"]                                     # fetha [æ] söylenmiş, tanıma fetha duymuş
+    if c == 0 and f.get("usim_g", 0) > us and harekeler_onay(hedef, duyulan):
+        us = f["usim_g"]                                     # ünlü [æ] / zayıf söylenmiş, tanıma harekeyi aynen duymuş
     gecti = (not bos and c == 0 and hi == 0 and ae == 0 and uo >= 0.6 and not f["fazla_son"]
              and us >= 0.6 and not (yazili_son and f["eksik_son"]))
     puan = 0.0 if bos else (1.0 - 0.3 * c - 0.3 * hi - 0.3 * ae - 0.4 * (1 - uo) - 0.3 * f["fazla_son"]
