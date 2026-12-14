@@ -9,6 +9,7 @@ import torch
 A = set("aæɑɐʌɒ")          # fetha
 I = set("iɪeɛɨyø")         # kesra
 U = set("uʊoɔɵ")           # damma
+E = set("eɛ")              # ön-orta ünlü: fethanın [æ] söylenişi de böyle duyulur (لَسْتُ → l e s t u, مَيْ → m eɪ)
 LETTER = "ء-ي"
 MARK = "ً-ْٰ"
 VOWEL_OF = {"َ": "a", "ً": "a", "ِ": "i", "ٍ": "i", "ُ": "u", "ٌ": "u", "ٰ": "a"}
@@ -57,14 +58,17 @@ def hedef(text):
     return out, son
 
 
-def sinif(ph):
-    """Fonemler → ünlü sınıfları; art arda aynı ünlü tek sayılır (aː, a a)."""
+def sinif(ph, gevsek=False):
+    """Fonemler → ünlü sınıfları; art arda aynı ünlü tek sayılır (aː, a a).
+    gevsek: e / ɛ 'E' olur; E hem fethayla hem kesrayla eşleşir (bkz. oran)."""
     out, prev = [], None
     for p in ph:
         base = re.sub("[ːˤ0-9]", "", p)
         c = None
         if base[:1] in A:
             c = "a"
+        elif gevsek and base[:1] in E:
+            c = "E"
         elif base[:1] in I:
             c = "i"
         elif base[:1] in U:
@@ -208,6 +212,18 @@ def duyulan_unsuz(ph):
     return out
 
 
+def oran_gevsek(tv, hv):
+    """Yalnız birebir eşleşmede 1.0 (yoksa 0.0): duyulan 'E', hedefteki i ile ya da son ünlü olmayan a ile eşleşir.
+    Ünlü eksik / fazla duyulduysa ya da sondaki fetha 'e' olduysa (خَمْسَةَ → xamse) yardım etmez."""
+    if not tv or len(tv) != len(hv):
+        return 0.0
+    for k, (t, h) in enumerate(zip(tv, hv)):
+        if t == h or (h == "E" and (t == "i" or (t == "a" and k < len(tv) - 1))):
+            continue
+        return 0.0
+    return 1.0
+
+
 def olc(text, ph):
     """usim: ünlü dizisi benzerliği (0..1); csim: ünsüz benzerliği; fazla_son: sükûnlu sona ünlü eklenmiş;
     eksik_son: sondaki ünlü yok."""
@@ -217,7 +233,8 @@ def olc(text, ph):
     tc, hc = hedef_unsuz(text), duyulan_unsuz(ph)
     csim = difflib.SequenceMatcher(None, tc, hc).ratio() if (tc or hc) else 1.0
     end_v = son_unlu_mu(ph)
-    return {"usim": round(sim, 3), "utam": tv == hv, "csim": round(csim, 3), "fazla_son": son == "unsuz" and end_v,
+    usim_g = max(sim, oran_gevsek(tv, sinif(ph, True)))          # yalnız Whisper fethayı doğrularsa kullanılır
+    return {"usim": round(sim, 3), "usim_g": round(usim_g, 3), "utam": tv == hv, "csim": round(csim, 3), "fazla_son": son == "unsuz" and end_v,
             "eksik_son": son == "unlu" and not end_v, "hedef": "".join(tv), "duyulan": "".join(hv),
             "hedef_c": "".join(tc), "duyulan_c": "".join(hc), "fonem": " ".join(ph)}
 

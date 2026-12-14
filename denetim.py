@@ -60,6 +60,21 @@ def celiski(hedef, duyulan):
     return n
 
 
+def fetha_onay(hedef, duyulan):
+    """Harekeli tanıma hedefteki her fethayı (son harf hariç) açıkça fetha duyduysa True.
+    Fonem tanıma fethayı e / ɛ duyduğunda (Omar'ın sesinde [æ]) gevşek ünlü ölçüsü ancak böyle kullanılır."""
+    t, h = iskelet(hedef), iskelet(duyulan)
+    if not t or not h:
+        return False
+    sm = difflib.SequenceMatcher(None, [x[0] for x in t], [x[0] for x in h], autojunk=False)
+    gor = {}
+    for a, b, size in sm.get_matching_blocks():
+        for k in range(size):
+            gor[a + k] = h[b + k][1]
+    fethalar = [i for i, (ch, v) in enumerate(t) if v == "a" and i < len(t) - 1]
+    return bool(fethalar) and all(gor.get(i) == "a" for i in fethalar)
+
+
 def harf_ihlali(hedef, ph):
     """Fasih okunuştan sapma: ج 'c' (dʒ), ث 'θ', ذ 'ð', ض 'd' olmalı."""
     p = {re.sub("[0-9ːˤ]", "", x) for x in ph}
@@ -314,10 +329,13 @@ def puanla(hedef, wav, sr, judge, fon, kind="kelime"):
         c += hece_fazla(hedef, ph)                           # elifbada fazladan ünsüz duyulmasın
     yazili_son = son_unlu_hedef(hedef) is not None
     bos = (not ph) or fonem.duz_mu(wav)
+    us = f["usim"]
+    if c == 0 and f.get("usim_g", 0) > us and fetha_onay(hedef, duyulan):
+        us = f["usim_g"]                                     # fetha [æ] söylenmiş, tanıma fetha duymuş
     gecti = (not bos and c == 0 and hi == 0 and ae == 0 and uo >= 0.6 and not f["fazla_son"]
-             and f["usim"] >= 0.6 and not (yazili_son and f["eksik_son"]))
+             and us >= 0.6 and not (yazili_son and f["eksik_son"]))
     puan = 0.0 if bos else (1.0 - 0.3 * c - 0.3 * hi - 0.3 * ae - 0.4 * (1 - uo) - 0.3 * f["fazla_son"]
-                            - 0.15 * f["eksik_son"] + 0.2 * f["usim"] + 0.2 * net + 0.2 * gnet)
+                            - 0.15 * f["eksik_son"] + 0.2 * us + 0.2 * net + 0.2 * gnet)
     return round(puan, 3), gecti, {"h2": duyulan, "c": c, "hi": hi, "ae": ae, "uo": uo, "f": f["fonem"],
-                                   "u": f["usim"], "fs": f["fazla_son"], "es": f["eksik_son"], "pe": pe, "net": net,
+                                   "u": us, "fs": f["fazla_son"], "es": f["eksik_son"], "pe": pe, "net": net,
                                    "ge": ge, "gnet": gnet}

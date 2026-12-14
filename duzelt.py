@@ -4,7 +4,7 @@ yeniden üretir ve en iyisini seçer. Mevcut ses denetimden geçerse dokunulmaz.
 Kullanım: python duzelt.py --metinler m.json --mevcut <eski ogg klasörü> --ref ref.wav --cikti ses_out --parca i/n --sure s
 Çıktı: yalnız değişen sesler (<anahtar>.ogg) + index_<i>.json (değişenler) + denetim_<i>.json (hepsinin sonucu)
 """
-import argparse, json, os, subprocess, time
+import argparse, json, os, shutil, subprocess, time
 
 import numpy as np
 import soundfile as sf
@@ -57,12 +57,29 @@ def peltek_hile(say):
     return " ".join(out)
 
 
-def denemeler(say, kind):
-    """[(tohum, örnek no, hile mi, tempo)]"""
-    if PLAN == "3" and tasiyici.uygun_mu(say):        # taşıyıcı cümle: örnekler ve hile sırayla
+def denemeler(say, kind, plan=None):
+    """[(tohum, örnek no, hile mi, tempo)]; plan: metnin kendi planı (yoksa turun planı)"""
+    plan = plan or PLAN
+    if plan == "3" and tasiyici.uygun_mu(say):        # taşıyıcı cümle: örnekler ve hile sırayla
         var = hileli(say) != say
         return [(s, 2 if n % 2 == 0 else 1, var and n % 4 in (0, 3), 1.0) for n, s in enumerate(TOHUMLAR)]
-    if PLAN == "12":                                  # yeni ses (Omar): her metin baştan, yalnız onun örneğiyle
+    if plan == "13":                                  # yeni ses, geçemeyenler: çok tohum, peltek / ج hilesi, ج'de taşıyıcı
+        var = hileli(say) != say
+        pel = peltek_hile(say) != say
+        t = TOHUMLAR[:24] if kind in ("harf", "hece") else TOHUMLAR[:10] if kind == "cumle" else TOHUMLAR[:16]
+        # taşıyıcı yalnız ج'li tek kelimede (cümle içinde 'c' okunuyor); ع / ح / غ / ه ile başlayanda kesim bozuluyor
+        tek = (tasiyici.uygun_mu(say) and kind not in ("harf", "hece", "cumle") and "ج" in say
+               and not say.lstrip()[:1] in "عحغهخ")
+        out = []
+        for n, s in enumerate(t):
+            if pel and n % 2 == 1:
+                hile = 2                                  # baştaki ث / ذ / ظ şeddeli: peltek ses uzar
+            else:
+                hile = "ج" in say and var and n % 4 in (0, 1)
+            tempo = (1.0, 0.93, 0.86)[(n // 2) % 3]
+            out.append((s, 4, hile, tempo, tek and n % 3 == 2))
+        return out
+    if plan == "12":                                  # yeni ses (Omar): her metin baştan, yalnız onun örneğiyle
         var = hileli(say) != say
         t = TOHUMLAR[:16] if kind in ("harf", "hece") else TOHUMLAR[:6] if kind == "cumle" else TOHUMLAR[:10]
         out = []
@@ -71,7 +88,7 @@ def denemeler(say, kind):
             tempo = (1.0, 0.93, 0.86)[(n // 2) % 3]           # titreme yapmasın diye çok yavaşlatmadan
             out.append((s, 4, hile, tempo, False))
         return out
-    if PLAN == "11":                                  # boğaz harfleri 3. tur: baskınlık denetimi (ح/ه/خ, ع/ء ayrımı)
+    if plan == "11":                                  # boğaz harfleri 3. tur: baskınlık denetimi (ح/ه/خ, ع/ء ayrımı)
         var = hileli(say) != say
         t = TOHUMLAR if kind in ("harf", "hece") else TOHUMLAR[:8] if kind == "cumle" else TOHUMLAR[:12]
         tek = tasiyici.uygun_mu(say)
@@ -81,7 +98,7 @@ def denemeler(say, kind):
             tempo = ((1.0, 0.9) if kind == "cumle" else (0.9, 0.8, 1.0, 0.7))[(n // 3) % (2 if kind == "cumle" else 4)]
             out.append((s, (1, 2, 3)[n % 3], hile, tempo, tek and kind not in ("harf", "hece") and n % 3 == 2))
         return out
-    if PLAN == "10":                                  # boğaz harfleri 2. tur: daha yavaş tempo, tek kelimede taşıyıcı
+    if plan == "10":                                  # boğaz harfleri 2. tur: daha yavaş tempo, tek kelimede taşıyıcı
         var = hileli(say) != say
         t = TOHUMLAR if kind in ("harf", "hece") else TOHUMLAR[:8] if kind == "cumle" else TOHUMLAR[:12]
         tek = tasiyici.uygun_mu(say)
@@ -94,7 +111,7 @@ def denemeler(say, kind):
                 tempo = (0.8, 0.9, 0.7)[(n // 3) % 3]
             out.append((s, (1, 2, 3)[n % 3], hile, tempo, tek and n % 3 == 2))
         return out
-    if PLAN == "9":                                   # boğaz harfleri (ه ح خ ع غ ق): üç örnek ses, değişen tempo
+    if plan == "9":                                   # boğaz harfleri (ه ح خ ع غ ق): üç örnek ses, değişen tempo
         var = hileli(say) != say
         t = TOHUMLAR if kind in ("harf", "hece") else TOHUMLAR[:8] if kind == "cumle" else TOHUMLAR[:12]
         out = []
@@ -103,7 +120,7 @@ def denemeler(say, kind):
             tempo = ((1.0, 0.9) if kind == "cumle" else (0.9, 1.0, 0.8))[(n // 3) % (2 if kind == "cumle" else 3)]
             out.append((s, (1, 2, 3)[n % 3], hile, tempo, False))
         return out
-    if PLAN == "8":                                   # peltek beşinci tur: 7. planda tutan ayar (şedde + 0,6 tempo) hep
+    if plan == "8":                                   # peltek beşinci tur: 7. planda tutan ayar (şedde + 0,6 tempo) hep
         bas = peltek_hile(say) != say
         t = TOHUMLAR if kind != "cumle" else TOHUMLAR[:20]
         out = []
@@ -114,7 +131,7 @@ def denemeler(say, kind):
             else:
                 out.append((s, ref, 2 if bas else False, (0.6, 0.65, 0.55)[(n // 2) % 3], False))
         return out
-    if PLAN == "7":                                   # peltek dördüncü tur: baştaki peltek harf şeddeli, çok yavaş
+    if plan == "7":                                   # peltek dördüncü tur: baştaki peltek harf şeddeli, çok yavaş
         bas = peltek_hile(say) != say
         t = TOHUMLAR if kind != "cumle" else TOHUMLAR[:20]
         out = []
@@ -124,7 +141,7 @@ def denemeler(say, kind):
             tempo = ((1.0, 0.9) if kind == "cumle" else (0.7, 0.6, 0.8))[(n // 2) % (2 if kind == "cumle" else 3)]
             out.append((s, ref, hile, tempo, False))
         return out
-    if PLAN == "6":                                   # peltek üçüncü tur: taşıyıcısız, daha yavaş tempolar, en çok tohum
+    if plan == "6":                                   # peltek üçüncü tur: taşıyıcısız, daha yavaş tempolar, en çok tohum
         var = hileli(say) != say
         t = TOHUMLAR if kind != "cumle" else TOHUMLAR[:20]
         out = []
@@ -134,7 +151,7 @@ def denemeler(say, kind):
             tempo = ((1.0, 0.9) if kind == "cumle" else (0.8, 0.7, 0.9, 1.0))[(n // 3) % (2 if kind == "cumle" else 4)]
             out.append((s, ref, hile, tempo, False))
         return out
-    if PLAN == "5":                                   # peltek ikinci tur: üçüncü örnek ses, taşıyıcı cümle, çok tohum
+    if plan == "5":                                   # peltek ikinci tur: üçüncü örnek ses, taşıyıcı cümle, çok tohum
         var = hileli(say) != say
         t = TOHUMLAR if kind != "cumle" else TOHUMLAR[:15]
         tek = tasiyici.uygun_mu(say)
@@ -151,7 +168,7 @@ def denemeler(say, kind):
                 tempo = (0.85, 1.0, 0.75)[(n // 3) % 3]
             out.append((s, ref, hile, tempo, tek and n % 2 == 1))
         return out
-    if PLAN == "4":                                   # peltek harfler (ث ذ ظ): bol deneme, iki örnek ses, yavaş tempo
+    if plan == "4":                                   # peltek harfler (ث ذ ظ): bol deneme, iki örnek ses, yavaş tempo
         var = hileli(say) != say
         t = TOHUMLAR if kind != "cumle" else TOHUMLAR[:10]
         out = []
@@ -168,7 +185,7 @@ def denemeler(say, kind):
                 tempo = (0.85, 1.0, 0.75)[n % 3]             # yavaş okuyuşta peltek ses uzar, daha net duyulur
             out.append((s, ref, hile, tempo))
         return out
-    if PLAN != "2":
+    if plan != "2":
         cift = any(h in say for h in "جذ")
         t = TOHUMLAR if kind != "cumle" else TOHUMLAR[:4]
         return [(s, 2 if (cift and n % 2 == 1) else 1, False, None) for n, s in enumerate(t)]
@@ -192,7 +209,7 @@ REF2_TEXT = "أَتَاحَتْ لِلْبَائِعِ الْمُتَجَوِّ�
 # yeni ses (Aralık 2026): Omar H. Eldahan, LibriVox "Tabai al-Istibdad" 2. bölüm (kamu malı kayıt)
 REF4_TEXT = "فِي حُقُوقِ قَوْمٍ بِالْمَشِيئَةِ وَبِلَا خَوْفِ تَبِعَةٍ، وَقَدْ تَطْرَأُ مَزِيدَاتٌ"
 SN_HARF_REF4 = 6.83 / 87                                 # bu örnekte harf başına süre (sn)
-YENI_SES = ("12",)                                       # bu planlar yalnız yeni sesle üretir
+YENI_SES = ("12", "13")                                       # bu planlar yalnız yeni sesle üretir
 REF3_TEXT = "وَبِهَذَا يَبْقَى مِئَةٌ وَسِتَّةٌ وَثَلَاثُونَ مُحْتَجَزًا فِي الْمُعْتَقَلِ الْمُثِيرِ لِلْجَدَلْ"
 
 
@@ -246,12 +263,15 @@ def main():
             uret.report("süre doldu, burada durdu")
             break
         text, kind = it["t"], it["k"]
+        plan = it.get("p") or PLAN                          # metnin kendi planı (karışık turlar için)
         k = uret.key(text)
         say = uret.okunus(text, kind)
         try:
             best = None
             eski = os.path.join(args.mevcut, k + ".ogg")
-            if os.path.exists(eski) and not it.get("z") and PLAN not in YENI_SES:   # z: okunuşu değişti, eskisi geçersiz
+            # z: okunuşu değişti / eski ses, geçersiz. 13. planda mevcut ses yeni sesin önceki turundandır:
+            # yeni denetimden geçerse yeniden üretilmez
+            if os.path.exists(eski) and not it.get("z") and (plan not in YENI_SES or plan == "13"):
                 w, sr = oku(eski)
                 p, ok, d = denetim.puanla(say, w, sr, judge, fon, kind)
                 best = (p, ok, "eski", None, sr, d, 0)
@@ -261,14 +281,14 @@ def main():
                     U.normalize_last_word = lambda t: t.strip()
                     from silma_tts.api import SilmaTTS
                     tts = SilmaTTS(device=device)
-                for n_try, dn in enumerate(denemeler(say, kind), 1):
+                for n_try, dn in enumerate(denemeler(say, kind, plan), 1):
                     seed, ref, hile, tempo = dn[:4]
                     if ref == 4 and not os.path.exists(args.ref4):
                         raise FileNotFoundError("yeni sesin örneği yok")   # eski sese düşmesin
                     if (ref == 2 and not os.path.exists(args.ref2)) or (ref == 3 and not os.path.exists(args.ref3)):
                         ref = 1
                     gen = peltek_hile(say) if hile == 2 else (hileli(say) if hile else say)
-                    tasi = (dn[4] if len(dn) > 4 else PLAN == "3") and tasiyici.uygun_mu(say)
+                    tasi = (dn[4] if len(dn) > 4 else plan == "3") and tasiyici.uygun_mu(say)
                     if tasi:
                         gen = f"{tasiyici.TASIYICILAR[0]} {gen}"
                     ref_file, ref_text = {1: (args.ref, uret.REF_TEXT), 2: (args.ref2, REF2_TEXT),
@@ -284,7 +304,8 @@ def main():
                         if wav is None:
                             continue
                     p, ok, d = denetim.puanla(say, wav, sr, judge, fon, kind)
-                    if tasi and len((d.get("h2") or "").split()) > len(say.split()):
+                    if tasi and (len((d.get("h2") or "").split()) > len(say.split())
+                                 or tasiyici.kalinti_var(say, (d.get("f") or "").split())):
                         ok, p = False, p - 1.0                 # taşıyıcıdan kalıntı duyuluyor (ذَا ظَرْف): geçersiz
                     d.update(ref=ref, hile=int(hile), tempo=tempo or uret.TEMPO, tasi=int(bool(tasi)))
                     if best is None or p > best[0] or (ok and not best[1]):
@@ -293,8 +314,12 @@ def main():
                         break
             p, ok, src, wav, sr, d, n_try = best
             den[k] = {"t": text, "v": say, "k": kind, "kaynak": src, "p": p, "ok": ok, "n": n_try, **d}
-            if src == "yeni":
-                yaz(wav, sr, os.path.join(args.cikti, k + ".ogg"), tmp)
+            eski_gecti = src == "eski" and ok and plan == "13"    # önceki turun sesi şimdi geçti: o da yazılır
+            if src == "yeni" or eski_gecti:
+                if eski_gecti:
+                    shutil.copyfile(eski, os.path.join(args.cikti, k + ".ogg"))
+                else:
+                    yaz(wav, sr, os.path.join(args.cikti, k + ".ogg"), tmp)
                 index[k] = {"t": text, "v": say, "k": kind, "ok": bool(ok), "s": p, "n": n_try, "h": d["h2"],
                             "f": d["f"], "u": d["u"], "c": d["c"], "hi": d["hi"], "ae": d.get("ae", 0), "fs": d["fs"],
                             "es": d["es"], "ref": d.get("ref"), "hile": d.get("hile", 0), "tempo": d.get("tempo"),

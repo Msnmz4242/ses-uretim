@@ -46,6 +46,19 @@ def ilk_sinif(kelime):
     return ""
 
 
+def kalinti_var(kelime, fonemler):
+    """Kesilen seste duyulan ilk ünsüz kelimenin ilk ünsüzü değilse taşıyıcıdan kalıntı var (ð aː ʕ l k u m)."""
+    hedef = ilk_sinif(kelime)
+    if not hedef:
+        return False
+    for t in fonemler:
+        b = re.sub("[ːˤ0-9.]", "", t)
+        c = fonem.FONEM_SINIF.get(b, "") or {"ɕ": "ʃ", "tɕ": "ʒ", "tʃ": "ʒ", "ʁ": "ɣ"}.get(b, "")
+        if c:
+            return not (c == hedef or (hedef == "ʒ" and b == "d"))
+    return False
+
+
 def kes(fon, wav, sr, kelime, tasiyici_payi):
     """Son kelimenin başından keser. tasiyici_payi: taşıyıcının metindeki payı (0..1), beklenen sınır."""
     hedef = ilk_sinif(kelime)
@@ -64,6 +77,7 @@ def kes(fon, wav, sr, kelime, tasiyici_payi):
     if abs(s0 - beklenen) > 0.35 * sure:
         return None
     # s0'dan önceki 180 ms içinde enerjinin en düşük olduğu yer (ünsüzün kapanması) = kesim
+    # (ع / ح ile başlayan kelimede iyi çalışmıyor: ya 'ذَا' kalıyor ya ع'nin başı gidiyor; kalinti_var yakalar)
     fr = int(0.01 * sr)
     e = np.array([np.sqrt(np.mean(wav[i:i + fr] ** 2)) for i in range(0, len(wav) - fr, fr)])
     a, b = max(0, int((s0 - 0.18) * 100)), min(len(e) - 1, int((s0 + 0.03) * 100))
