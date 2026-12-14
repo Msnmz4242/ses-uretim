@@ -63,6 +63,21 @@ def denemeler(say, kind, plan=None):
     if plan == "3" and tasiyici.uygun_mu(say):        # taşıyıcı cümle: örnekler ve hile sırayla
         var = hileli(say) != say
         return [(s, 2 if n % 2 == 0 else 1, var and n % 4 in (0, 3), 1.0) for n, s in enumerate(TOHUMLAR)]
+    if plan == "14":                                  # yeni ses, 4. tur: 13'ün hileleri + yarı denemede 32 adım, başka tempolar
+        var = hileli(say) != say
+        pel = peltek_hile(say) != say
+        t = TOHUMLAR[:24] if kind in ("harf", "hece") else TOHUMLAR[:10] if kind == "cumle" else TOHUMLAR[:16]
+        tek = (tasiyici.uygun_mu(say) and kind not in ("harf", "hece", "cumle") and "ج" in say
+               and not say.lstrip()[:1] in "عحغهخ")
+        out = []
+        for n, s in enumerate(t):
+            if pel and n % 2 == 1:
+                hile = 2
+            else:
+                hile = "ج" in say and var and n % 4 in (0, 1)
+            tempo = (1.0, 0.95, 0.9)[(n // 2) % 3]
+            out.append((s, 4, hile, tempo, tek and n % 3 == 2, 32 if n % 2 == 0 else 16))
+        return out
     if plan == "13":                                  # yeni ses, geçemeyenler: çok tohum, peltek / ج hilesi, ج'de taşıyıcı
         var = hileli(say) != say
         pel = peltek_hile(say) != say
@@ -209,7 +224,7 @@ REF2_TEXT = "أَتَاحَتْ لِلْبَائِعِ الْمُتَجَوِّ�
 # yeni ses (Aralık 2026): Omar H. Eldahan, LibriVox "Tabai al-Istibdad" 2. bölüm (kamu malı kayıt)
 REF4_TEXT = "فِي حُقُوقِ قَوْمٍ بِالْمَشِيئَةِ وَبِلَا خَوْفِ تَبِعَةٍ، وَقَدْ تَطْرَأُ مَزِيدَاتٌ"
 SN_HARF_REF4 = 6.83 / 87                                 # bu örnekte harf başına süre (sn)
-YENI_SES = ("12", "13")                                       # bu planlar yalnız yeni sesle üretir
+YENI_SES = ("12", "13", "14")                                       # bu planlar yalnız yeni sesle üretir
 REF3_TEXT = "وَبِهَذَا يَبْقَى مِئَةٌ وَسِتَّةٌ وَثَلَاثُونَ مُحْتَجَزًا فِي الْمُعْتَقَلِ الْمُثِيرِ لِلْجَدَلْ"
 
 
@@ -271,7 +286,7 @@ def main():
             eski = os.path.join(args.mevcut, k + ".ogg")
             # z: okunuşu değişti / eski ses, geçersiz. 13. planda mevcut ses yeni sesin önceki turundandır:
             # yeni denetimden geçerse yeniden üretilmez
-            if os.path.exists(eski) and not it.get("z") and (plan not in YENI_SES or plan == "13"):
+            if os.path.exists(eski) and not it.get("z") and (plan not in YENI_SES or plan in ("13", "14")):
                 w, sr = oku(eski)
                 p, ok, d = denetim.puanla(say, w, sr, judge, fon, kind)
                 best = (p, ok, "eski", None, sr, d, 0)
@@ -294,7 +309,7 @@ def main():
                     ref_file, ref_text = {1: (args.ref, uret.REF_TEXT), 2: (args.ref2, REF2_TEXT),
                                           3: (args.ref3, REF3_TEXT), 4: (args.ref4, REF4_TEXT)}[ref]
                     wav, sr, _ = tts.infer(ref_file=ref_file, ref_text=ref_text, gen_text=gen, file_wave=tmp,
-                                           seed=seed, nfe_step=16, remove_silence=False,
+                                           seed=seed, nfe_step=(dn[5] if len(dn) > 5 else 16), remove_silence=False,
                                            show_info=lambda *a, **kw: None, speed=uret.hiz(gen, tempo),
                                            force_tashkeel=False)
                     wav = np.asarray(wav, dtype=np.float32)
@@ -307,14 +322,14 @@ def main():
                     if tasi and (len((d.get("h2") or "").split()) > len(say.split())
                                  or tasiyici.kalinti_var(say, (d.get("f") or "").split())):
                         ok, p = False, p - 1.0                 # taşıyıcıdan kalıntı duyuluyor (ذَا ظَرْف): geçersiz
-                    d.update(ref=ref, hile=int(hile), tempo=tempo or uret.TEMPO, tasi=int(bool(tasi)))
+                    d.update(ref=ref, hile=int(hile), tempo=tempo or uret.TEMPO, tasi=int(bool(tasi)), nfe=(dn[5] if len(dn) > 5 else 16))
                     if best is None or p > best[0] or (ok and not best[1]):
                         best = (p, ok, "yeni", wav, sr, d, n_try)
                     if ok:
                         break
             p, ok, src, wav, sr, d, n_try = best
             den[k] = {"t": text, "v": say, "k": kind, "kaynak": src, "p": p, "ok": ok, "n": n_try, **d}
-            eski_gecti = src == "eski" and ok and plan == "13"    # önceki turun sesi şimdi geçti: o da yazılır
+            eski_gecti = src == "eski" and ok and plan in ("13", "14")    # önceki turun sesi şimdi geçti: o da yazılır
             if src == "yeni" or eski_gecti:
                 if eski_gecti:
                     shutil.copyfile(eski, os.path.join(args.cikti, k + ".ogg"))
