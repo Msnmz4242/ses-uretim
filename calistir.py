@@ -5,7 +5,7 @@ Herkese açık kayıtlarda yalnızca ilerleme sayıları görünür; her şey (m
 
 Kullanım: SES_ANAHTAR=<64 hex> python calistir.py --parca 3/20 --sure 18000
 """
-import argparse, gzip, io, os, secrets, sys, tarfile
+import argparse, gzip, io, os, secrets, subprocess, sys, tarfile
 
 
 def aes():
@@ -28,6 +28,16 @@ def main():
     ap.add_argument("--sure", default="0")
     ap.add_argument("--girdi", default="girdi/metinler.enc")
     args = ap.parse_args()
+    # İngilizce Chatterbox modu: ayrı sanal ortam (sistem paketlerini görür), sonra kendini oradan yeniden başlatır
+    mod0 = open("girdi/mod.txt").read().strip() if os.path.exists("girdi/mod.txt") else "uret"
+    if mod0 == "en_cb" and not os.environ.get("CB_ORTAM"):
+        venv = os.path.expanduser("~/cb")
+        subprocess.run([sys.executable, "-m", "venv", "--system-site-packages", venv], check=True)
+        subprocess.run([os.path.join(venv, "bin", "pip"), "install", "-q", "--no-deps", "-r", "gereksinimler_cb.txt"],
+                       check=True)
+        os.environ["CB_ORTAM"] = "1"
+        py = os.path.join(venv, "bin", "python")
+        os.execv(py, [py] + sys.argv)
     a = aes()
     i = args.parca.split("/")[0]
     os.makedirs("cikti", exist_ok=True)
@@ -69,6 +79,12 @@ def main():
             sys.argv = ["duzelt.py", "--metinler", "metinler.json", "--mevcut", "mevcut", "--ref", "ref.wav",
                         "--cikti", "ses_out", "--parca", args.parca, "--sure", args.sure]
             duzelt.main()
+        elif mod == "en_cb":
+            # İngilizce: Chatterbox Turbo (MIT), ses örneği ref_liam.wav (Kokoro-82M am_liam, Apache 2.0)
+            import uret_en_cb
+            sys.argv = ["uret_en_cb.py", "--metinler", "metinler.json", "--cikti", "ses_out",
+                        "--parca", args.parca, "--sure", args.sure]
+            uret_en_cb.main()
         else:
             import uret
             sys.argv = ["uret.py", "--metinler", "metinler.json", "--ref", "ref.wav", "--cikti", "ses_out",

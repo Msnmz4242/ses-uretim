@@ -1,0 +1,15 @@
+chatterbox-tts==0.1.7
+conformer==0.3.2
+diffusers==0.29.0
+ml_dtypes==0.7.0
+numpy==2.5.5
+onnx==1.23.2
+pyloudnorm==0.2.0
+resemble-perth==1.0.1
+s3tokenizer==0.3.0
+safetensors==0.5.3
+tokenizers==0.22.2
+transformers==5.2.0
+faster-whisper==1.2.1
+ctranslate2==4.9.1
+av==19.0.2
