@@ -294,6 +294,31 @@ def son_unlu_celiskisi(hedef, ph):
     return 0
 
 
+SESLI_BAS = re.compile(r"^[aeiouəɐæɑɛɪʊʌɔ]")
+ZAYIF_BAS = set("وهحثذيعخغ")          # fonem tanıma bu harflerle başlayan kelimede ilk ünsüzü sık kaçırır
+
+
+def bas_fazla(hedef, duyulan, ph):
+    """Başa fazladan ünlü / hece eklenmiş mi (مَفْتُوح → 'a-meftuh', 'el-meftuh'). 1: evet, 0: hayır.
+    Fonem tanıma sesin başında hedefte olmayan bir ünlü duyuyorsa ya da harekeli tanıma hedefin ilk iki harfinden
+    önce fazladan ا / ء / ل duyuyorsa. İlk harfi zayıf ünsüz olan kelimede yalnız harekeli tanımaya bakılır."""
+    harfler = re.sub("[^ء-ي]", "", hedef)
+    if not harfler or harfler[0] in "اأإآءعى" or harfler.startswith("ال"):
+        return 0
+    if len(harfler) == 1:                      # tek harf (بْ, بّ): yardımcı ünlü doğaldır
+        return 0
+    fon = bool(ph) and bool(SESLI_BAS.match(_taban(ph[0])))
+    t = [x[0] for x in iskelet(hedef)]
+    h = [x[0] for x in iskelet(duyulan)]
+    jud = False
+    for off in (1, 2):
+        if len(h) >= off + 2 and h[off:off + 2] == t[:2] and all(c in "اءل" for c in h[:off]):
+            jud = True
+    if harfler[0] in ZAYIF_BAS:
+        return 1 if jud else 0
+    return 1 if (fon or jud) else 0
+
+
 def iki_kez(wav, sr):
     pad = np.zeros(int(0.6 * sr), np.float32)
     w = np.asarray(wav, dtype=np.float32)
@@ -314,9 +339,10 @@ def puanla(hedef, wav, sr, judge, fon, kind="kelime"):
         pe, net = peltek(hedef, tepe)
         ge, gnet = girtlak(hedef, tepe)
         hi += pe + ge
-        return round(s - 0.3 * hi + 0.2 * net + 0.2 * gnet, 3), bool(ok and hi == 0), {
+        bf = bas_fazla(hedef, heard, ph)
+        return round(s - 0.3 * hi - 0.5 * bf + 0.2 * net + 0.2 * gnet, 3), bool(ok and hi == 0 and bf == 0), {
             "h2": heard, "c": 0, "hi": hi, "ae": 0, "f": f["fonem"], "u": f["usim"], "fs": f["fazla_son"],
-            "es": f["eksik_son"], "pe": pe, "net": net, "ge": ge, "gnet": gnet}
+            "es": f["eksik_son"], "pe": pe, "net": net, "ge": ge, "gnet": gnet, "bf": bf}
     ph, tepe = fon.duy_ayrintili(wav, sr)
     f = fonem.olc(hedef, ph)
     duyulan = judge.hear(iki_kez(wav, sr), sr)
@@ -334,10 +360,11 @@ def puanla(hedef, wav, sr, judge, fon, kind="kelime"):
     us = f["usim"]
     if c == 0 and f.get("usim_g", 0) > us and harekeler_onay(hedef, duyulan):
         us = f["usim_g"]                                     # ünlü [æ] / zayıf söylenmiş, tanıma harekeyi aynen duymuş
+    bf = 0 if kind in ("hece", "harf") else bas_fazla(hedef, duyulan, ph)
     gecti = (not bos and c == 0 and hi == 0 and ae == 0 and uo >= 0.6 and not f["fazla_son"]
-             and us >= 0.6 and not (yazili_son and f["eksik_son"]))
+             and us >= 0.6 and not (yazili_son and f["eksik_son"]) and bf == 0)
     puan = 0.0 if bos else (1.0 - 0.3 * c - 0.3 * hi - 0.3 * ae - 0.4 * (1 - uo) - 0.3 * f["fazla_son"]
-                            - 0.15 * f["eksik_son"] + 0.2 * us + 0.2 * net + 0.2 * gnet)
+                            - 0.15 * f["eksik_son"] - 0.5 * bf + 0.2 * us + 0.2 * net + 0.2 * gnet)
     return round(puan, 3), gecti, {"h2": duyulan, "c": c, "hi": hi, "ae": ae, "uo": uo, "f": f["fonem"],
                                    "u": us, "fs": f["fazla_son"], "es": f["eksik_son"], "pe": pe, "net": net,
-                                   "ge": ge, "gnet": gnet}
+                                   "ge": ge, "gnet": gnet, "bf": bf}

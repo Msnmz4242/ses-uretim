@@ -1,49 +1,49 @@
 name: uret
 
+# Elle başlatılır (girdi klasörü ve paralel iş sayısıyla). Gizli değişken kullanılmaz: her iş ses anahtarını
+# kendi tek kullanımlık anahtar çiftiyle alır (anahtar_al.py). Konsolda yalnız ilerleme sayıları görünür.
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - "girdi/**"
+    inputs:
+      girdi:
+        description: "girdi klasörü (metinler.enc, mod.txt, ...)"
+        default: "girdi"
+      parca:
+        description: "paralel iş sayısı"
+        default: "20"
 
 permissions:
   contents: write
 
 concurrency:
-  group: uret
-  cancel-in-progress: true
+  group: uret-${{ github.event.inputs.girdi }}
+  cancel-in-progress: false
 
 jobs:
-  kontrol:
+  hazirla:
     runs-on: ubuntu-latest
     outputs:
-      calis: ${{ steps.k.outputs.calis }}
       kimlik: ${{ steps.k.outputs.kimlik }}
+      parcalar: ${{ steps.k.outputs.parcalar }}
     steps:
       - uses: actions/checkout@v4
       - id: k
         env:
-          SES_ANAHTAR: ${{ secrets.SES_ANAHTAR }}
+          GIRDI: ${{ github.event.inputs.girdi }}
+          PARCA: ${{ github.event.inputs.parca }}
         run: |
-          kimlik=$(sha256sum girdi/metinler.enc | cut -c1-12)
+          kimlik=$(sha256sum "$GIRDI/metinler.enc" | cut -c1-12)
           echo "kimlik=$kimlik" >> "$GITHUB_OUTPUT"
-          if [ -z "$SES_ANAHTAR" ]; then
-            echo "SES_ANAHTAR henüz eklenmemiş, bekleniyor"; echo "calis=0" >> "$GITHUB_OUTPUT"; exit 0
-          fi
-          if [ -f "sonuc/$kimlik/TAMAM" ]; then
-            echo "bu girdi zaten üretildi"; echo "calis=0" >> "$GITHUB_OUTPUT"; exit 0
-          fi
-          echo "calis=1" >> "$GITHUB_OUTPUT"
+          echo "parcalar=$(python3 -c "import json,os; print(json.dumps(list(range(int(os.environ['PARCA'])))))")" >> "$GITHUB_OUTPUT"
 
   uret:
-    needs: kontrol
-    if: needs.kontrol.outputs.calis == '1'
+    needs: hazirla
     runs-on: ubuntu-latest
     timeout-minutes: 350
     strategy:
       fail-fast: false
       matrix:
-        parca: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+        parca: ${{ fromJSON(needs.hazirla.outputs.parcalar) }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -59,11 +59,13 @@ jobs:
         with:
           path: ~/.cache/huggingface
           key: hf-v2
+      - name: Anahtar
+        run: python anahtar_al.py --kimlik "${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.parca }}"
       - name: Uret
         env:
-          SES_ANAHTAR: ${{ secrets.SES_ANAHTAR }}
+          SES_GIRDI: ${{ github.event.inputs.girdi }}
           PYTHONUNBUFFERED: "1"
-        run: python calistir.py --parca ${{ matrix.parca }}/20 --sure 18000
+        run: python calistir.py --parca ${{ matrix.parca }}/${{ github.event.inputs.parca }} --sure 18000
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -73,8 +75,8 @@ jobs:
           if-no-files-found: ignore
 
   topla:
-    needs: [kontrol, uret]
-    if: ${{ !cancelled() && needs.kontrol.outputs.calis == '1' }}
+    needs: [hazirla, uret]
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -85,7 +87,7 @@ jobs:
           merge-multiple: true
       - name: Sonucu kaydet
         env:
-          KIMLIK: ${{ needs.kontrol.outputs.kimlik }}
+          KIMLIK: ${{ needs.hazirla.outputs.kimlik }}
         run: |
           d="sonuc/$KIMLIK"
           mkdir -p "$d"
@@ -96,4 +98,4 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add sonuc
           git commit -q -m "sonuc $KIMLIK" || exit 0
-          for i in 1 2 3; do git pull -q --rebase && git push -q && break; sleep 5; done
+          for i in 1 2 3 4 5; do git pull -q --rebase && git push -q && break; sleep 5; done

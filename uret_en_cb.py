@@ -48,7 +48,10 @@ def norm(s):
     if _sayi is None:
         import inflect
         _sayi = inflect.engine()
-    s = re.sub(r"\d+", lambda m: " " + _sayi.number_to_words(m.group(0)) + " ", s.lower())
+    s = s.lower().replace(",", "")
+    s = re.sub(r"\$(\d+)", r"\1 dollars", s)                                  # $10 → 10 dollars
+    s = re.sub(r"(\d+)(st|nd|rd|th)\b", lambda m: " " + _sayi.number_to_words(_sayi.ordinal(m.group(1))) + " ", s)
+    s = re.sub(r"\d+", lambda m: " " + _sayi.number_to_words(m.group(0)) + " ", s)
     s = s.replace("’", "'").replace("-", " ")
     s = re.sub(r"[^a-z' ]", " ", s)
     return re.sub(r"\s+", " ", s).strip()

@@ -4,6 +4,8 @@ Herkese açık kayıtlarda yalnızca ilerleme sayıları görünür; her şey (m
 çıktıları, hatalar) şifreli günlüğe yazılır.
 
 Kullanım: SES_ANAHTAR=<64 hex> python calistir.py --parca 3/20 --sure 18000
+Anahtar ortam değişkeninde yoksa ~/.ses_anahtar dosyasından okunur (anahtar_al.py yazar).
+Girdi klasörü SES_GIRDI ile seçilir (varsayılan: girdi).
 """
 import argparse, gzip, io, os, secrets, subprocess, sys, tarfile
 
@@ -11,8 +13,11 @@ import argparse, gzip, io, os, secrets, subprocess, sys, tarfile
 def aes():
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
     k = os.environ.get("SES_ANAHTAR", "").strip()
+    dosya = os.path.expanduser("~/.ses_anahtar")
+    if not k and os.path.exists(dosya):
+        k = open(dosya).read().strip()
     if len(k) != 64:
-        print("SES_ANAHTAR gizli değişkeni yok ya da hatalı (64 karakter olmalı).", flush=True)
+        print("Ses anahtarı yok ya da hatalı (64 karakter olmalı).", flush=True)
         sys.exit(2)
     return AESGCM(bytes.fromhex(k))
 
@@ -22,14 +27,21 @@ def seal(a, data):
     return iv + a.encrypt(iv, data, None)
 
 
+G = os.environ.get("SES_GIRDI", "girdi")
+
+
+def g(ad):
+    return os.path.join(G, ad)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--parca", default="0/1")
     ap.add_argument("--sure", default="0")
-    ap.add_argument("--girdi", default="girdi/metinler.enc")
+    ap.add_argument("--girdi", default=g("metinler.enc"))
     args = ap.parse_args()
     # İngilizce Chatterbox modu: ayrı sanal ortam (sistem paketlerini görür), sonra kendini oradan yeniden başlatır
-    mod0 = open("girdi/mod.txt").read().strip() if os.path.exists("girdi/mod.txt") else "uret"
+    mod0 = open(g("mod.txt")).read().strip() if os.path.exists(g("mod.txt")) else "uret"
     if mod0 == "en_cb" and not os.environ.get("CB_ORTAM"):
         venv = os.path.expanduser("~/cb")
         subprocess.run([sys.executable, "-m", "venv", "--system-site-packages", venv], check=True)
@@ -42,13 +54,13 @@ def main():
     i = args.parca.split("/")[0]
     os.makedirs("cikti", exist_ok=True)
 
-    # ikinci tur gibi durumlarda farklı denemeler (girdi/tohumlar.txt: "41,53,67,...")
-    if os.path.exists("girdi/tohumlar.txt"):
-        os.environ["SES_TOHUMLAR"] = open("girdi/tohumlar.txt").read().strip()
-    if os.path.exists("girdi/hiz.txt"):                       # konuşma hızı (1.0 = örnek ses)
-        os.environ["SES_HIZ"] = open("girdi/hiz.txt").read().strip()
-    if os.path.exists("girdi/plan.txt"):                      # düzeltme turunun deneme planı (1, 2)
-        os.environ["SES_PLAN"] = open("girdi/plan.txt").read().strip()
+    # ikinci tur gibi durumlarda farklı denemeler (tohumlar.txt: "41,53,67,...")
+    if os.path.exists(g("tohumlar.txt")):
+        os.environ["SES_TOHUMLAR"] = open(g("tohumlar.txt")).read().strip()
+    if os.path.exists(g("hiz.txt")):                       # konuşma hızı (1.0 = örnek ses)
+        os.environ["SES_HIZ"] = open(g("hiz.txt")).read().strip()
+    if os.path.exists(g("plan.txt")):                      # düzeltme turunun deneme planı (1, 2)
+        os.environ["SES_PLAN"] = open(g("plan.txt")).read().strip()
 
     # 1) metinler
     raw = open(args.girdi, "rb").read()
@@ -69,10 +81,10 @@ def main():
     sys.stderr = os.fdopen(2, "w", buffering=1)
     status = 0
     try:
-        mod = open("girdi/mod.txt").read().strip() if os.path.exists("girdi/mod.txt") else "uret"
+        mod = open(g("mod.txt")).read().strip() if os.path.exists(g("mod.txt")) else "uret"
         if mod == "duzelt":
             # mevcut sesler (şifreli tar) → mevcut/: önce denetlenir, geçemeyenler yeniden üretilir
-            raw = open("girdi/mevcut.enc", "rb").read()
+            raw = open(g("mevcut.enc"), "rb").read()
             with tarfile.open(fileobj=io.BytesIO(a.decrypt(raw[:12], raw[12:], None))) as t:
                 t.extractall("mevcut", filter="data")
             import duzelt

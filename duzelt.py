@@ -63,6 +63,33 @@ def denemeler(say, kind, plan=None):
     if plan == "3" and tasiyici.uygun_mu(say):        # taşıyıcı cümle: örnekler ve hile sırayla
         var = hileli(say) != say
         return [(s, 2 if n % 2 == 0 else 1, var and n % 4 in (0, 3), 1.0) for n, s in enumerate(TOHUMLAR)]
+    if plan == "16":                                  # yeni metinler (0.32): önce düz okuma (12. plan), geçmezse
+        var = hileli(say) != say                      # taşıyıcı cümle, peltek hilesi ve 32 adımlı denemeler
+        pel = peltek_hile(say) != say
+        tek = tasiyici.uygun_mu(say) and kind not in ("harf", "hece", "cumle")
+        n1 = 4 if kind == "cumle" else 6
+        out = []
+        for n, s in enumerate(TOHUMLAR[:n1]):
+            hile = "ج" in say and var and n % 2 == 0
+            tempo = (1.0, 0.93, 0.86)[(n // 2) % 3]
+            out.append((s, 4, hile, tempo, False))
+        for n, s in enumerate(TOHUMLAR[n1:n1 + (8 if kind == "cumle" else 12)]):
+            if pel and n % 2 == 1:
+                hile = 2
+            else:
+                hile = "ج" in say and var and n % 4 in (0, 1)
+            tempo = (1.0, 0.95, 0.9)[(n // 2) % 3]
+            out.append((s, 4, hile, tempo, tek and n % 2 == 0, 32 if n % 2 == 0 else 16))
+        return out
+    if plan == "15":                                  # başta fazladan hece (أَمَفْتُوح): taşıyıcı cümle ile düz okuma sırayla
+        var = hileli(say) != say
+        tek = tasiyici.uygun_mu(say) and kind not in ("harf", "hece", "cumle")
+        out = []
+        for n, s in enumerate(TOHUMLAR[:16]):
+            hile = "ج" in say and var and n % 4 in (0, 1)
+            tempo = (1.0, 0.93, 0.86)[(n // 2) % 3]
+            out.append((s, 4, hile, tempo, tek and n % 2 == 0))
+        return out
     if plan == "14":                                  # yeni ses, 4. tur: 13'ün hileleri + yarı denemede 32 adım, başka tempolar
         var = hileli(say) != say
         pel = peltek_hile(say) != say
@@ -224,7 +251,7 @@ REF2_TEXT = "أَتَاحَتْ لِلْبَائِعِ الْمُتَجَوِّ�
 # yeni ses (Aralık 2026): Omar H. Eldahan, LibriVox "Tabai al-Istibdad" 2. bölüm (kamu malı kayıt)
 REF4_TEXT = "فِي حُقُوقِ قَوْمٍ بِالْمَشِيئَةِ وَبِلَا خَوْفِ تَبِعَةٍ، وَقَدْ تَطْرَأُ مَزِيدَاتٌ"
 SN_HARF_REF4 = 6.83 / 87                                 # bu örnekte harf başına süre (sn)
-YENI_SES = ("12", "13", "14")                                       # bu planlar yalnız yeni sesle üretir
+YENI_SES = ("12", "13", "14", "15", "16")                                       # bu planlar yalnız yeni sesle üretir
 REF3_TEXT = "وَبِهَذَا يَبْقَى مِئَةٌ وَسِتَّةٌ وَثَلَاثُونَ مُحْتَجَزًا فِي الْمُعْتَقَلِ الْمُثِيرِ لِلْجَدَلْ"
 
 
