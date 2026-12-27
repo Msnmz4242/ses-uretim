@@ -1,17 +1,18 @@
 """İngilizce sesleri Chatterbox Turbo (Resemble AI, MIT) ile üretir.
 
 Ses örneği: ref_liam.wav (Kokoro-82M, hexgrad, Apache 2.0, am_liam sesiyle üretilmiş kısa konuşma).
-Her metin en çok 4 tohumla denenir; Whisper metni doğru duyunca durulur, duymazsa en iyi deneme kalır.
+Her metin en çok 8 tohumla denenir; Whisper metni doğru duyunca durulur, duymazsa en iyi deneme kalır.
 Çıktı: <anahtar>.ogg (Opus 40k) ve index_<parça>.json (paketle.py'nin okuduğu biçim).
 
 Kullanım: python uret_en_cb.py --metinler metinler.json --cikti ses_out --parca 3/20 --sure 18000
 """
-import argparse, difflib, hashlib, json, os, re, subprocess, tempfile, time
+import argparse, difflib, hashlib, importlib.util, json, os, re, subprocess, tempfile, time, unicodedata
 
 import numpy as np
 import soundfile as sf
 
-TOHUMLAR = (7, 11, 13, 17)
+# İlk doğru duyulanda durulur; ek tohumlar yalnız zor metinlerde kullanılır (tohumlar.txt varsa oradan)
+TOHUMLAR = tuple(int(x) for x in os.environ.get("SES_TOHUMLAR", "").split(",") if x.strip()) or (7, 11, 13, 17, 19, 23, 29, 31)
 SES_ADI = "cb_liam"
 MODEL = "ResembleAI/chatterbox-turbo"
 DOSYALAR = ("ve.safetensors", "conds.pt", "vocab.json", "merges.txt", "added_tokens.json", "special_tokens_map.json",
@@ -53,13 +54,35 @@ def norm(s):
     s = re.sub(r"(\d+)(st|nd|rd|th)\b", lambda m: " " + _sayi.number_to_words(_sayi.ordinal(m.group(1))) + " ", s)
     s = re.sub(r"\d+", lambda m: " " + _sayi.number_to_words(m.group(0)) + " ", s)
     s = s.replace("’", "'").replace("-", " ")
+    s = "".join(c for c in unicodedata.normalize("NFKD", s) if not unicodedata.combining(c))     # cliché → cliche
     s = re.sub(r"[^a-z' ]", " ", s)
     return re.sub(r"\s+", " ", s).strip()
 
 
+_cmu = None
+
+
+def sesler(w):
+    """Kelimenin CMU sözlüğündeki okunuşları (vurgu dahil). Eş sesliler (hum/hum, waste/waist) aynı kümeyi verir."""
+    global _cmu
+    if _cmu is None:
+        _cmu = {}
+        sp = importlib.util.find_spec("cmudict")
+        if sp and sp.origin:
+            for l in open(os.path.join(os.path.dirname(sp.origin), "data", "cmudict.dict"), encoding="utf-8"):
+                k, *f = l.split("#")[0].split()
+                _cmu.setdefault(re.sub(r"\(\d+\)$", "", k), set()).add(" ".join(f))
+    return _cmu.get(w, set())
+
+
+def ayni_okunur(a, b):
+    a, b = a.split(), b.split()
+    return len(a) == len(b) and all(x == y or sesler(x) & sesler(y) for x, y in zip(a, b))
+
+
 def benzerlik(hedef, duyulan):
     a, b = norm(hedef), norm(duyulan)
-    if not a:
+    if not a or ayni_okunur(a, b):
         return 1.0
     if len(a.split()) == 1:
         return 1.0 if b == a else 0.9 * difflib.SequenceMatcher(None, a, b).ratio()
