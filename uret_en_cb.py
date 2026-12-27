@@ -80,6 +80,36 @@ def ayni_okunur(a, b):
     return len(a) == len(b) and all(x == y or sesler(x) & sesler(y) for x, y in zip(a, b))
 
 
+KISALTMA = [(r"\b(he|she|it|that|there|what|who|here|where)'s\b", r"\1 is"), (r"'re\b", " are"), (r"'ve\b", " have"),
+            (r"'ll\b", " will"), (r"\bi'm\b", "i am"), (r"\bcannot\b", "can not"), (r"\bcan't\b", "can not"), (r"n't\b", " not"),
+            (r"\balright\b", "all right"), (r"\benquir", "inquir")]
+
+
+def birebir(hedef, duyulan):
+    """Sıkı karşılaştırma: kelimesi kelimesine aynı mı? Kısaltma (he's = he is), bitişik yazım (light year = lightyear),
+    eş sesliler ve yüzde işareti fark sayılmaz; Türkçe isimlerin yerinde ne duyulduğuna bakılmaz."""
+    def sade(t):
+        t = re.sub(r"\b60s\b", "sixties", t.replace("%", " percent ").replace("$", ""))
+        t = norm(t)
+        for a, b in KISALTMA:
+            t = re.sub(a, b, t)
+        return re.sub(r"\s+", " ", t.replace("'", "")).strip()
+    a, b = sade(hedef), sade(duyulan)
+    if a.replace(" ", "") == b.replace(" ", "") or ayni_okunur(a, b):
+        return True
+    adlar = [n for n in map(norm, ISIM) if n in a.split()]
+    if not adlar:
+        return False
+    x, y = a.split(), b.split()
+    if len(x) == len(y):
+        return all(p in adlar or p == q or sesler(p) & sesler(q) for p, q in zip(x, y))
+    kalip = "".join(r"[a-z]{2,14}" if p in adlar else re.escape(p) for p in x)
+    return re.fullmatch(kalip, "".join(y)) is not None
+
+
+SIKI = bool(os.environ.get("SES_SIKI"))
+
+
 def benzerlik(hedef, duyulan):
     a, b = norm(hedef), norm(duyulan)
     if not a or ayni_okunur(a, b):
@@ -137,7 +167,8 @@ def main():
             print("süre doldu", c - 1, "/", len(items), flush=True)
             break
         t, kind = it["t"], it["k"]
-        k, say = key(t), okunus(t)
+        # "v": okunuşu yazımından ayrılan yabancı sözler için modele verilecek yazım, "b": o zaman duyulması gerekenler
+        k, say = key(t), okunus(it.get("v") or t)
         en_iyi = None
         for n_try, s in enumerate(TOHUMLAR, 1):
             try:
@@ -149,11 +180,13 @@ def main():
             except Exception as e:  # noqa: BLE001
                 print("hata", t, type(e).__name__, e, flush=True)
                 continue
-            p = benzerlik(t, h)
+            p = max(benzerlik(b, h) for b in it.get("b") or [t])
+            if SIKI:
+                p = 1.0 if any(birebir(b, h) for b in it.get("b") or [t]) else min(p, 0.99)
             if not norm(re.sub("|".join(ISIM), " ", t)):
                 p = 1.0                                       # yalnız Türkçe isim: Whisper yazamaz (Ayşe → Aisha)
             uzun = len(w) / sr > 1.5 + 0.11 * len(t)            # fazladan konuşma / sesler
-            ok = (p >= (1.0 if len(norm(t).split()) == 1 else 0.9)) and not uzun
+            ok = (p >= (1.0 if SIKI or len(norm(t).split()) == 1 else 0.9)) and not uzun
             if uzun:
                 p -= 0.3
             print(f"{c}/{len(items)} {n_try} {p:.2f} {'OK' if ok else '--'} | {t} → {h}", flush=True)

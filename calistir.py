@@ -57,6 +57,8 @@ def main():
     # ikinci tur gibi durumlarda farklı denemeler (tohumlar.txt: "41,53,67,...")
     if os.path.exists(g("tohumlar.txt")):
         os.environ["SES_TOHUMLAR"] = open(g("tohumlar.txt")).read().strip()
+    if os.path.exists(g("siki.txt")):                      # İngilizce 2. tur: her kelime birebir duyulmalı
+        os.environ["SES_SIKI"] = "1"
     if os.path.exists(g("hiz.txt")):                       # konuşma hızı (1.0 = örnek ses)
         os.environ["SES_HIZ"] = open(g("hiz.txt")).read().strip()
     if os.path.exists(g("plan.txt")):                      # düzeltme turunun deneme planı (1, 2)
